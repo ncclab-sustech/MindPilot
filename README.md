@@ -15,7 +15,7 @@
 MindPilot: Closed-Loop Visual Stimulation Optimization with Black-Box EEG-Guided Diffusion
 
 <!--  -->
-<img src="fig-conceptualization_00.png" alt="fig-genexample" style="max-width: 80%; height: auto;"/>  
+<img src="fig-conceptualization_00.png" alt="fig-genexample" style="max-width: 70%; height: auto;"/>  
 
 The conceptualization of MindPilot.
 
@@ -45,9 +45,7 @@ conda activate MindPilot
 To download the raw data，you can follow：
 Dataset | Download path| Dataset | Download path
 :---: | :---:|:---: | :---:
-THINGS-EEG1 |  [Download](https://openneuro.org/datasets/ds003825/versions/1.1.0) 
-<!-- We will release the processed data (such as THINGS-EEG1, THINGS-EEG2, THINGS-MEG, THINGS-fMRI) on [Huggingface], which can be directly used for training.
- -->
+THINGS-EEG2 |  [Download](https://osf.io/3jk45/) 
 
 
 <!-- ## Quick training and test  -->
@@ -55,9 +53,22 @@ THINGS-EEG1 |  [Download](https://openneuro.org/datasets/ds003825/versions/1.1.0
 
 
 #### 1.Training readout model
-
-
+Switch between different model types such as **'alexnet'** or **'cornet_s'** to train different Readout Models.
+```bash
+python end_to_end.py --dnn alexnet --sub 10 --modeled_time_points all --pretrained False \
+    --epochs 50 --lr 1e-5 --weight_decay 0. --batch_size 64 --save_trained_models True \
+    --project_dir /mnt/dataset0/jiahua/eeg_encoding
+```
 #### 2.Interactive searching
+Run the notebook to perform online interactive searching:
 
+```bash
+python experiments/exp-interactive_search.ipynb
+```
 
 #### 3.Heuristic generation
+Run the notebook to perform online heuristic generation:
+
+```bash
+python experiments/exp-heuristic_generation_with_guidance_anyfeature.ipynb
+```
