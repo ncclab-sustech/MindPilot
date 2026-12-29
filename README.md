@@ -14,8 +14,18 @@
 
 </div>
 
+> [!IMPORTANT]
+> **The corrected code is on the [`develop`](https://github.com/ncclab-sustech/MindPilot/tree/develop) branch. Please use it for new work.**
+> It fixes the encoding pipeline, the pool retrieval and the benchmarks, and adds new simulations: see the [list of changes](https://github.com/ncclab-sustech/MindPilot/blob/develop/README.md#-changes-from-main).
+> This branch keeps the first release.
+>
+> ```bash
+> git clone -b develop https://github.com/ncclab-sustech/MindPilot.git
+> ```
+
 ## 📰 News
 
+- 🔧 **2026.12.29**: We add the [`develop`](https://github.com/ncclab-sustech/MindPilot/tree/develop) branch with the corrected code.
 - 🧠 **2026.06.19**: We add the [encoding](encoding/README.md) directory for training proxy models.
 - 🚀 **2026.03.08**: We update the codebase and [Hugging Face](https://huggingface.co/datasets/LidongYang/Mindpilot) resources.
 - 📄 **2026.02.11**: We upload the [arXiv](https://arxiv.org/abs/2602.10552) paper and release the [code repository](https://github.com/ncclab-sustech/MindPilot).
