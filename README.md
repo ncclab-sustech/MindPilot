@@ -19,10 +19,6 @@ Closed-loop Visual Stimulation Optimization <br>for Brain Modulation with EEG-gu
 
 [News](#-news) · [Highlights](#-highlights) · [Method](#-method) · [Release](#-release) · [Quick start](#-quick-start) · [Experiments](#-experiments) · [Docs](#-documentation) · [Citation](#-citation)
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.webp"><img src="assets/hero-light.webp" alt="Ten rounds of MindPilot: new images are shown, their predicted EEG is compared with the EEG of a target photo of a flamingo, and the next images are generated from the result" width="100%"></picture>
-
-<sub>A selected simulation (THINGS-EEG2, Subject 3). An encoding model predicts the EEG; 8 of 17 channels are drawn.</sub>
-
 </div>
 
 > [!NOTE]
