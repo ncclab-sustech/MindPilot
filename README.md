@@ -1,16 +1,27 @@
 <div align="center">
 
-<h1>MindPilot</h1>
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="assets/wordmark-dark.svg"><img src="assets/wordmark-light.svg" alt="MindPilot" width="430"></picture><br>
+Closed-loop Visual Stimulation Optimization <br>for Brain Modulation with EEG-guided Diffusion</h1>
 
-<h3>Closed-loop Visual Stimulation Optimization for Brain Modulation with EEG-guided Diffusion</h3>
+**Dongyang Li**<sup>1,\*</sup> · **Kunpeng Xie**<sup>1,\*</sup> · **Mingyang Wu**<sup>1</sup> · **Yiwei Kong**<sup>1,2</sup> · **Jiahua Tang**<sup>1,3</sup><br>
+**Haoyang Qin**<sup>1</sup> · **Chen Wei**<sup>1,4,†</sup> · **Quanying Liu**<sup>1,4,5,†</sup>
 
-[![Paper](https://img.shields.io/badge/Paper-ICLR%202026-blue.svg)](https://openreview.net/forum?id=7jdmXx869Q)
-[![Python 3.10](https://img.shields.io/badge/python-3.10-blue.svg)](https://www.python.org/downloads/release/python-3100/)
-[![PyTorch](https://img.shields.io/badge/PyTorch-2.5.0-red.svg)](https://pytorch.org/)
-[![License](https://img.shields.io/badge/license-MITNC--1.0-green.svg)](LICENSE)
-[![Dataset](https://img.shields.io/badge/🤗%20Checkpoints-MindPilot-yellow.svg)](https://huggingface.co/datasets/LidongYang/Mindpilot)
+<sup>1</sup>Southern University of Science and Technology · <sup>2</sup>University of Delaware · <sup>3</sup>PSL University<br>
+<sup>4</sup>Omni-Intelligence · <sup>5</sup>Shenzhen Loop Area Institute<br>
+<sup>\*</sup>Equal contribution · <sup>†</sup>Corresponding authors
 
----
+[![ICLR 2026](https://img.shields.io/badge/ICLR-2026-e5322d?style=for-the-badge&labelColor=344054)](https://openreview.net/forum?id=7jdmXx869Q)
+[![arXiv](https://img.shields.io/badge/arXiv-2602.10552-f4511e?style=for-the-badge&labelColor=344054&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2602.10552)
+[![Checkpoints](https://img.shields.io/badge/Checkpoints-ffb92e?style=for-the-badge&logo=huggingface&logoColor=101828)](https://huggingface.co/datasets/LidongYang/Mindpilot)
+
+**Show an image. Read the EEG. Generate a better image.**<br>
+**MindPilot steers image generation towards a target brain response, without gradients of the brain.**
+
+[News](#-news) · [Highlights](#-highlights) · [Method](#-method) · [Release](#-release) · [Quick start](#-quick-start) · [Experiments](#-experiments) · [Docs](#-documentation) · [Citation](#-citation)
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.webp"><img src="assets/hero-light.webp" alt="Ten rounds of MindPilot: new images are shown, their predicted EEG is compared with the EEG of a target photo of a flamingo, and the next images are generated from the result" width="100%"></picture>
+
+<sub>A selected simulation (THINGS-EEG2, Subject 3). An encoding model predicts the EEG; 8 of 17 channels are drawn.</sub>
 
 </div>
 
@@ -18,53 +29,96 @@
 > **The corrected code is on the [`develop`](https://github.com/ncclab-sustech/MindPilot/tree/develop) branch. Please use it for new work.**
 > It fixes the encoding pipeline, the pool retrieval and the benchmarks, and adds new simulations: see the [list of changes](https://github.com/ncclab-sustech/MindPilot/blob/develop/README.md#-changes-from-main).
 > This branch keeps the first release.
->
-> ```bash
-> git clone -b develop https://github.com/ncclab-sustech/MindPilot.git
-> ```
 
 ## 📰 News
 
-- 🔧 **2026.12.29**: We add the [`develop`](https://github.com/ncclab-sustech/MindPilot/tree/develop) branch with the corrected code.
-- 🧠 **2026.06.19**: We add the [encoding](encoding/README.md) directory for training proxy models.
-- 🚀 **2026.03.08**: We update the codebase and [Hugging Face](https://huggingface.co/datasets/LidongYang/Mindpilot) resources.
-- 📄 **2026.02.11**: We upload the [arXiv](https://arxiv.org/abs/2602.10552) paper and release the [code repository](https://github.com/ncclab-sustech/MindPilot).
-- 🎉 **2026.01.26**: Our paper is accepted to [ICLR 2026](https://openreview.net/forum?id=7jdmXx869Q).
+- **2026-12-29** · 🔧 The [`develop`](https://github.com/ncclab-sustech/MindPilot/tree/develop) branch is out, with the corrected code and new simulations.
+- **2026-06-19** · 🧠 The [encoding](encoding/README.md) directory for training the proxy models is added.
+- **2026-03-08** · 🚀 The code and the [Hugging Face](https://huggingface.co/datasets/LidongYang/Mindpilot) resources are updated.
+- **2026-02-11** · 📄 The paper is on [arXiv](https://arxiv.org/abs/2602.10552), and the code is released.
+- **2026-01-26** · 🎉 MindPilot is accepted to [**ICLR 2026**](https://openreview.net/forum?id=7jdmXx869Q).
 
-## 📖 Overview
+## ✨ Highlights
 
-We propose **MindPilot**, which employs a simple black-box optimization approach to achieve EEG-guided closed-loop visual stimulation optimization (supporting offline learning data and experience replay) for regulating the brain activity of subjects. This paper addresses three problems: high-noise non-invasive brain signals; the non-differentiability of brain input and output; and the variability of brain activity states.
-
-<!-- ### ✨ Key Features
-
-- 🔄 **Closed-loop Optimization**: Real-time EEG feedback for iterative visual stimuli refinement
-- 🎨 **Diffusion-based Generation**: Leveraging state-of-the-art diffusion models for high-quality image generation
-- 🧪 **Two Optimization Strategies**: 
-  - Interactive Search: Evolutionary search in the latent space
-  - Heuristic Generation: Gradient-based optimization with EEG guidance
-- 🧠 **Multiple Brain Features**: Support for EEG latent features, PSD features, and custom brain signals
-- 📊 **Comprehensive Validation**: Tested on multiple emotion datasets (THINGS-EEG2, ArtPhoto, GAPED, EmoSet)
-- 🖥️ **Real-time Deployment**: Client-server architecture for online human experiments
-
---- -->
-
-## 🎯 Conceptualization
+- 🔁 **A closed loop between EEG and image generation.** Each round shows new images, compares the EEG they evoke with the target, and uses the result to choose and generate the next images.
+- 🧭 **Guidance without gradients of the brain.** The brain is treated as a black box. A pseudo-model learns from the images shown so far in which direction the similarity to the target rises, and guides a frozen diffusion model that way.
+- 🧠 **From simulation to human participants.** The same loop runs on image-to-EEG encoding models of 10 subjects and in real time with 10 participants, in an EEG-driven mental-matching task and a rating-driven emotion-regulation task.
 
 <div align="center">
-<img src="fig-conceptualization.png" alt="Conceptualization" width="90%"/>
-<p><i>The conceptualization of MindPilot: Closed-loop optimization of visual stimuli using EEG feedback</i></p>
+<img src="assets/examples.webp" alt="Target images and the images generated with their EEG features as target: 12 best, 12 median and 12 worst cases" width="100%">
+
+<sub>Simulated EEG-guided generation (Subject 1): 12 best, median and worst of 200 targets by CLIP similarity.</sub>
 </div>
 
----
-
-## 🏗️ Architecture
+## 🔬 Method
 
 <div align="center">
-<img src="fig-framework.png" alt="Framework" width="90%"/>
-<p><i>Overall architecture of MindPilot framework</i></p>
+<img src="assets/framework.webp" alt="MindPilot framework" width="100%">
 </div>
 
+1. **Respond.** An image batch evokes EEG, recorded from a participant or predicted by an encoding model.
+2. **Compare.** An EEG encoder extracts the semantic feature ([ATM-S](https://github.com/dongyangli-del/EEG_Image_decode)) or the power spectrum. The similarity to the target is the reward.
+3. **Guide.** The pseudo-model, a Gaussian process, predicts the reward from the image embedding. Its gradient moves the embedding, and [SDXL-Lightning](https://huggingface.co/ByteDance/SDXL-Lightning) with [IP-Adapter](https://github.com/tencent-ailab/IP-Adapter) turns it into an image.
+4. **Update.** A score table keeps every image tested so far and decides which ones the next round starts from.
 
+## 🚀 Release
+
+| Component | Where | Status |
+|:--|:--|:--|
+| Corrected code, benchmarks, guides and tests | [`develop`](https://github.com/ncclab-sustech/MindPilot/tree/develop) branch | ![Recommended](https://img.shields.io/badge/Recommended-e5322d?style=flat-square) |
+| First release: generation, search, benchmarks | [`experiments/`](experiments) on this branch | ![Released](https://img.shields.io/badge/Released-1a7f37?style=flat-square) |
+| First release: real-time server and client | [`server/`](server) · [`client/`](client) on this branch | ![Released](https://img.shields.io/badge/Released-1a7f37?style=flat-square) |
+| Image-to-EEG encoding models | [`encoding/`](encoding/README.md) | ![Released](https://img.shields.io/badge/Released-1a7f37?style=flat-square) |
+| Encoder and ATM-S weights | 🤗 [LidongYang/Mindpilot](https://huggingface.co/datasets/LidongYang/Mindpilot) | ![Released](https://img.shields.io/badge/Released-1a7f37?style=flat-square) |
+
+## ⚡ Quick start
+
+These steps use the `develop` branch. You need Linux, conda and an NVIDIA GPU with about 18 GB of memory.
+
+```bash
+git clone -b develop https://github.com/ncclab-sustech/MindPilot.git
+cd MindPilot
+bash setup.sh
+conda activate MindPilot
+```
+
+Download the Subject 1 weights and the 200 test images, then run one closed loop:
+
+```bash
+python experiments/prepare_assets.py
+python experiments/exp-heuristic_generation_with_guidance_anyfeature.py --start 0 --end 1
+```
+
+The generated images and their scores are written to `outputs/iclr2026/<time>/`.
+
+> [!TIP]
+> The first run also fetches about 20 GB of public model weights. Set `HF_ENDPOINT` to use a mirror. For GeForce RTX 50 series cards, run `pip install torch==2.8.0 torchvision==0.23.0` after the setup.
+
+## 🧪 Experiments
+
+| Experiment | Question | Start here |
+|:--|:--|:--|
+| **Generation** | Can new images be steered towards a target EEG feature? | [Generation](https://github.com/ncclab-sustech/MindPilot/blob/develop/docs/generation.md#heuristic-generation) |
+| **Interactive search** | Which images in a fixed pool evoke EEG close to the target? | [Search](https://github.com/ncclab-sustech/MindPilot/blob/develop/docs/generation.md#interactive-search) |
+| **Benchmarks** | How does the loop compare with offline guidance, Bayesian optimization, CMA-ES and DDPO? | [Benchmarks](https://github.com/ncclab-sustech/MindPilot/blob/develop/docs/benchmarks.md) |
+| **Encoding models** | How well do vision models predict the EEG of an image? | [Encoding](https://github.com/ncclab-sustech/MindPilot/blob/develop/encoding/README.md) |
+| **Matched budgets** | What changes when every method sees the same number of images? | [Simulations](https://github.com/ncclab-sustech/MindPilot/blob/develop/rerun_v4/README.md) |
+| **Human experiments** | Does the loop run in real time with a participant? | [Server and client](https://github.com/ncclab-sustech/MindPilot/blob/develop/docs/human_experiments.md) |
+
+The results are in the [paper](https://arxiv.org/abs/2602.10552).
+
+## 📚 Documentation
+
+| Page | Content |
+|:--|:--|
+| [Weights and data](https://github.com/ncclab-sustech/MindPilot/blob/develop/docs/data.md) | Checkpoints, test images, linear encoder, external datasets |
+| [Generation and search](https://github.com/ncclab-sustech/MindPilot/blob/develop/docs/generation.md) | Options of the main scripts and all settings |
+| [Benchmarks](https://github.com/ncclab-sustech/MindPilot/blob/develop/docs/benchmarks.md) | Every benchmark script, run times and reproducibility |
+| [Human experiments](https://github.com/ncclab-sustech/MindPilot/blob/develop/docs/human_experiments.md) | Server, client, EEG hardware and dry runs without EEG |
+| [Changes](https://github.com/ncclab-sustech/MindPilot/blob/develop/docs/changes.md) | All differences from the first release |
+
+<details>
+<summary><b>Commands of the first release (this branch)</b></summary>
 
 ### Installation
 
@@ -77,7 +131,6 @@ chmod +x setup.sh
 conda activate MindPilot
 ```
 
-
 #### Option 2: Manual Setup
 
 ```bash
@@ -85,10 +138,7 @@ conda env create -f environment.yml
 conda activate MindPilot
 ```
 
-
----
-
-## 📦 Pretrained Weights & Datasets
+### Weights and data
 
 We provide pretrained model weights and preprocessed datasets on Hugging Face:
 
@@ -103,22 +153,6 @@ pip install huggingface_hub
 # Download all files
 huggingface-cli download LidongYang/Mindpilot --repo-type dataset --local-dir ./data
 ```
-
-### External Datasets
-
-Download the additional datasets from the following sources:
-
-| Dataset | Description | Download Link |
-|:-------:|:------------|:--------------|
-| **THINGS-EEG2** | Natural images with EEG responses | [OSF](https://osf.io/3jk45/) |
-| **ArtPhoto** | Artistic photographs with emotion ratings | [ImageEmotion](https://www.imageemotion.org) |
-| **GAPED** | Geneva Affective Picture Database | [UNIGE](https://www.unige.ch/cisa/research/materials-and-online-research/research-material/) |
-| **EmoSet** | Large-scale emotion dataset | [VCC Tech](https://vcc.tech/EmoSet) |
-
-
----
-
-## 🎓 Usage
 
 ### 0. EEG Encoding Pipeline
 
@@ -143,7 +177,6 @@ bash encoding/synthesizing_eeg_data/train.sh \
     --n_components 1000
 ```
 
-
 ### 2. Interactive Search
 
 Perform evolutionary search in the latent space for optimal stimuli:
@@ -151,7 +184,6 @@ Perform evolutionary search in the latent space for optimal stimuli:
 ```bash
 jupyter notebook experiments/exp-interactive_search.ipynb
 ```
-
 
 ### 3. Heuristic Generation
 
@@ -190,10 +222,24 @@ python server/improved_experiment.py --port 5000
 python client/client.py --server_ip 192.168.1.100 --port 5000
 ```
 
+</details>
 
 ## 📝 Citation
 
-If you find this work useful, please cite our paper:
+If MindPilot is useful for your work, please cite the paper:
+
+```bibtex
+@inproceedings{li2026mindpilot,
+  title={MindPilot: Closed-loop Visual Stimulation Optimization for Brain Modulation with {EEG}-guided Diffusion},
+  author={Dongyang Li and Kunpeng Xie and Mingyang Wu and Yiwei Kong and Jiahua Tang and Haoyang Qin and Chen Wei and Quanying Liu},
+  booktitle={The Fourteenth International Conference on Learning Representations},
+  year={2026},
+  url={https://openreview.net/forum?id=7jdmXx869Q}
+}
+```
+
+<details>
+<summary>MindPilot builds on the EEG encoder ATM-S from our earlier work</summary>
 
 ```bibtex
 @article{li2024visual,
@@ -204,29 +250,26 @@ If you find this work useful, please cite our paper:
   pages={102822--102864},
   year={2024}
 }
-@inproceedings{2026mindpilot,
-  title={MindPilot: Closed-loop Visual Stimulation Optimization for Brain Modulation with {EEG}-guided Diffusion},
-  author={Dongyang Li, Kunpeng Xie, Mingyang Wu, Yiwei Kong, Jiahua Tang, Haoyang Qin, Chen Wei, Quanying Liu },
-  booktitle={The Fourteenth International Conference on Learning Representations},
-  year={2026},
-  url={https://openreview.net/forum?id=7jdmXx869Q}
-}
 ```
 
-## 😺 Acknowledgement
+</details>
 
-We sincerely thank the following works and their authors for providing valuable resources that supported this project:
+## 🙏 Acknowledgements
 
-- The [THINGS-EEG2](https://github.com/gifale95/eeg_encoding) dataset — *"[A large and rich EEG dataset for modeling human visual object recognition](https://doi.org/10.1016/j.neuroimage.2022.119754)"* by Alessandro T. Gifford, Kshitij Dwivedi, Gemma Roig, and Radoslaw M. Cichy.
-- [FAST-DiReCT](https://github.com/kimyong95/guide-stable-diffusion/tree/fast-direct) — *"[Query-Efficient Online Black-box Guidance for Diffusion-Model Target Generation](https://openreview.net/forum?id=OmpTdjl7RV)"* by Kim Yong Tan, Yueming Lyu, Ivor Tsang, and Yew-Soon Ong.
-- [D3PO](https://github.com/yk7333/D3PO) — *"[Using Human Feedback to Fine-tune Diffusion Models without Any Reward Model](https://arxiv.org/abs/2311.13231)"* by Kai Yang, Jian Tao, Jiafei Lyu, Chunjiang Ge, Jiaxin Chen, Qimai Li, Weihan Shen, Xiaolong Zhu, Xiu Li.
-- [DDPO](https://github.com/kvablack/ddpo-pytorch) — *"[Training Diffusion Models with Reinforcement Learning](https://arxiv.org/abs/2305.13301)"* by Kevin Black, Michael Janner, Yilun Du, Ilya Kostrikov, Sergey Levine.
-- [DPOK](https://github.com/google-research/google-research/tree/master/dpok) — *"[Reinforcement Learning for Fine-tuning Text-to-Image Diffusion Models](https://arxiv.org/abs/2305.16381)"* by Ying Fan, Olivia Watkins, Yuqing Du, Hao Liu, Moonkyung Ryu, Craig Boutilier, Pieter Abbeel, Mohammad Ghavamzadeh, Kangwook Lee, Kimin Lee.
+- **Data:** [THINGS-EEG2](https://github.com/gifale95/eeg_encoding) ([paper](https://doi.org/10.1016/j.neuroimage.2022.119754)), [ArtPhoto](https://www.imageemotion.org), [GAPED](https://www.unige.ch/cisa/research/materials-and-online-research/research-material/) and [EmoSet](https://vcc.tech/EmoSet).
+- **Black-box guidance:** [FAST-DiReCT](https://github.com/kimyong95/guide-stable-diffusion/tree/fast-direct) ([paper](https://openreview.net/forum?id=OmpTdjl7RV)).
+- **Reinforcement learning for diffusion models:** [DDPO](https://github.com/kvablack/ddpo-pytorch) ([paper](https://arxiv.org/abs/2305.13301)), [DPOK](https://github.com/google-research/google-research/tree/master/dpok) ([paper](https://arxiv.org/abs/2305.16381)) and [D3PO](https://github.com/yk7333/D3PO) ([paper](https://arxiv.org/abs/2311.13231)).
 
-📬 Contact [Dongyang Li](https://dongyangli-del.github.io/) if you have any questions or suggestions.
+Questions and suggestions are welcome: open an [issue](https://github.com/ncclab-sustech/MindPilot/issues) or contact [Dongyang Li](https://dongyangli-del.github.io/).
 
-## 📜 License
+## ⚖️ License
 
-This project is licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE).
-Files adapted from other projects keep their upstream licence headers.
-Data and checkpoints on Hugging Face keep the licence stated on their card.
+The code is released under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Files adapted from other projects keep their upstream licence headers. Data and checkpoints on Hugging Face keep the licence stated on their card.
+
+<div align="center">
+
+[![Python 3.10](https://img.shields.io/badge/Python-3.10-475569?style=flat-square&labelColor=64748b)](https://www.python.org/downloads/release/python-3100/)
+[![PyTorch 2.5](https://img.shields.io/badge/PyTorch-2.5-475569?style=flat-square&labelColor=64748b)](https://pytorch.org/)
+[![License](https://img.shields.io/badge/License-MITNC--1.0-475569?style=flat-square&labelColor=64748b)](LICENSE)
+
+</div>
