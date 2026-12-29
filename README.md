@@ -244,7 +244,23 @@ bash encoding/synthesizing_eeg_data/train.sh \
     --n_components 1000
 ```
 
-### 5. Real-time Human Experiments
+### 5. Tests
+
+The tests need no data, weights or GPU:
+
+```bash
+python -m unittest discover -s encoding/tests
+```
+
+```bash
+python -m unittest discover -s experiments/tests
+```
+
+```bash
+python -m unittest discover -s rerun_v4/tests
+```
+
+### 6. Real-time Human Experiments
 
 **Server**, on the GPU machine, after `prepare_assets.py`:
 
