@@ -70,7 +70,8 @@ def create_model(device, dnn):
 
 def load_model_endocer(model_path, dnn, device):
     model = create_model(device, dnn) #dnn='alexnet' ,'cornet_s'
-    checkpoint = torch.load(model_path, map_location=device)
+    # The published checkpoint also stores its training arguments, which PyTorch >= 2.6 refuses by default
+    checkpoint = torch.load(model_path, map_location=device, weights_only=False)
     model.load_state_dict(checkpoint['best_model'])
     model.eval()
     return model

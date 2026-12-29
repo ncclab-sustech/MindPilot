@@ -576,7 +576,7 @@ class Generator4Embeds:
         self.img2img_strength = img2img_strength
         self.low_level_image = low_level_image
         self.low_level_latent = low_level_latent
-        from extended_diffusers import ExtendedStableDiffusionXLPipeline
+        from model.extended_diffusers import ExtendedStableDiffusionXLPipeline
         from safetensors.torch import load_file
         from diffusers import AutoencoderKL, DDIMScheduler, UNet2DConditionModel
         from huggingface_hub import hf_hub_download

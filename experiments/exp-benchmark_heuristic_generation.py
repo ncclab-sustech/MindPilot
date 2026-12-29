@@ -33,10 +33,12 @@ PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from model.utils import load_model_encoder, generate_eeg, save_eeg_signal
+from model.utils import encode_image_pool, load_model_encoder, generate_eeg, save_eeg_signal
 from model.custom_pipeline_low_level import Generator4Embeds
 from model.ATMS_retrieval import ATMS, get_eeg_features
 from model.pseudo_target_model import PseudoTargetModel
+from value_table import ValueTable
+from pool_retrieval import sample_parent_neighbors
 import einops
 import logging
 
@@ -46,10 +48,9 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 
 # Configure image and embedding directories
 image_dir = os.environ.get("MINDPILOT_IMAGE_DIR", os.path.join(PROJECT_ROOT, "test_images"))
-embed_dir = os.environ.get(
-    "MINDPILOT_EEG_EMBED_DIR",
-    os.path.join(PROJECT_ROOT, "data", "clip_embed", "2025-09-21"),
-)
+embed_dir = os.environ.get("MINDPILOT_EEG_EMBED_DIR", os.path.join(PROJECT_ROOT, "data", "clip_embed"))
+if not (os.path.isdir(image_dir) and os.path.isdir(embed_dir)):
+    raise SystemExit(f"Missing {image_dir} or {embed_dir}. Run: python experiments/prepare_assets.py")
 
 # Get all image and embedding paths, sorted to ensure one-to-one correspondence
 image_list = sorted([f for f in os.listdir(image_dir) if f.lower().endswith(('.jpg','.png','.jpeg'))])
@@ -100,7 +101,8 @@ class HeuristicGenerator:
     def latents_to_images(self, latents):
         shift_factor = self.pipe.vae.config.shift_factor if self.pipe.vae.config.shift_factor else 0.0
         latents = (latents / self.pipe.vae.config.scaling_factor) + shift_factor
-        images = self.pipe.vae.decode(latents, return_dict=False)[0]
+        with torch.no_grad():
+            images = self.pipe.vae.decode(latents, return_dict=False)[0]
         images = self.pipe.image_processor.postprocess(images.detach())
         return images
 
@@ -261,7 +263,8 @@ def reward_function_clip_embed(eeg, eeg_model, target_feature, sub, device):
 def fusion_image_to_images(Generator, img_embeds, rewards, device, scale, save_path=None):
     """Image fusion generation"""
     idx1, idx2 = random.sample(range(len(img_embeds)), 2)
-    embed1, embed2 = img_embeds[idx1].unsqueeze(0), img_embeds[idx2].unsqueeze(0)
+    # Clone: indexing returns views, and the swap below would overwrite the parents in img_embeds
+    embed1, embed2 = img_embeds[idx1].unsqueeze(0).clone(), img_embeds[idx2].unsqueeze(0).clone()
     embed_len = embed1.size(1)
     start_idx = random.randint(0, embed_len - scale - 1)
     end_idx = start_idx + scale
@@ -280,26 +283,6 @@ def fusion_image_to_images(Generator, img_embeds, rewards, device, scale, save_p
     return generated_images, (idx1, idx2)
 
 
-def select_from_image_paths(probabilities, similarities, losses, sample_image_paths, synthetic_eegs, device, size):
-    # Use probability-based sampling during optimization to maintain exploration and diversity
-    chosen_indices = np.random.choice(len(probabilities), size=size, replace=False, p=probabilities)
-    chosen_similarities = [similarities[idx] for idx in chosen_indices.tolist()] 
-    chosen_losses = [losses[idx] for idx in chosen_indices.tolist()]    
-    chosen_images = [Image.open(sample_image_paths[i]).convert("RGB") for i in chosen_indices.tolist()]        
-    chosen_eegs = [synthetic_eegs[idx] for idx in chosen_indices.tolist()]
-    return chosen_similarities, chosen_losses, chosen_images, chosen_eegs
-
-
-def select_from_images(probabilities, similarities, losses, images_list, eeg_list, size):
-    # Use probability-based sampling during optimization to maintain exploration and diversity
-    chosen_indices = np.random.choice(len(similarities), size=size, replace=False, p=probabilities)
-    chosen_similarities = [similarities[idx] for idx in chosen_indices.tolist()] 
-    chosen_losses = [losses[idx] for idx in chosen_indices.tolist()]
-    chosen_images = [images_list[idx] for idx in chosen_indices.tolist()]
-    chosen_eegs = [eeg_list[idx] for idx in chosen_indices.tolist()]
-    return chosen_similarities, chosen_losses, chosen_images, chosen_eegs
-
-
 def select_top_k_images(similarities, losses, images_list, eeg_list, size):
     """
     Select Top-k images (the k images with the highest reward).
@@ -315,12 +298,12 @@ def select_top_k_images(similarities, losses, images_list, eeg_list, size):
     return chosen_similarities, chosen_losses, chosen_images, chosen_eegs
 
 
-def get_prob_random_sample(test_images_path, model_path, fs, device, selected_channel_idxes, 
-                           processed_paths, target_feature, size, method, eeg_model, sub, dnn,
-                           vlmodel, preprocess_train):
-    """Sample images based on the method and compute rewards"""
+def evaluate_random_sample(test_images_path, model_path, device, processed_paths, target_feature, 
+                           method, eeg_model, sub, vlmodel, preprocess_train):
+    """First round: draw 10 random pool images and compute their rewards"""
     available_paths = [path for path in test_images_path if path not in processed_paths]    
     sample_image_paths = sorted(random.sample(available_paths, min(10, len(available_paths))))
+    processed_paths.update(sample_image_paths)  # already evaluated, do not retrieve them again
     
     sample_image_name = []
     pil_images = []
@@ -350,11 +333,7 @@ def get_prob_random_sample(test_images_path, model_path, fs, device, selected_ch
         similarities.append(cs)
         losses.append(loss)
 
-    probabilities = softmax(similarities)
-    chosen_similarities, chosen_losses, chosen_images, chosen_eegs = select_from_image_paths(
-        probabilities, similarities, losses, sample_image_paths, synthetic_eegs, device, size)
-    
-    return chosen_similarities, chosen_losses, chosen_images, chosen_eegs
+    return sample_image_paths, similarities, losses, pil_images, list(synthetic_eegs)
 
 
 def compute_embed_similarity(img_feature, all_features):
@@ -475,15 +454,17 @@ def run_single_experiment(method, target_idx, seed, config, vlmodel, preprocess_
     eeg_model = ATMS()
     eeg_model.load_state_dict(checkpoint['eeg_model_state_dict'])
     
-    # Get image pool
-    test_images_path = get_image_pool(image_dir)
-    print(f"test_images_path {len(test_images_path)}")
+    # Get image pool and its embeddings (row i of the embeddings belongs to path i)
+    pool_paths = get_image_pool(image_dir)
+    pool_embeds = config['test_set_img_embeds']
+    assert len(pool_embeds) == len(pool_paths), \
+        f"{len(pool_embeds)} pool embeddings for {len(pool_paths)} pool images"
     
-    if target_image_path in test_images_path:
-        test_images_path.remove(target_image_path)
-    
-    # Use externally provided test_set_img_embeds (avoid redundant loading)
-    test_set_img_embeds = config['test_set_img_embeds']
+    # Exclude the target image from both lists, so that they stay aligned
+    keep = [i for i, path in enumerate(pool_paths) if path != target_image_path]
+    test_images_path = [pool_paths[i] for i in keep]
+    test_set_img_embeds = pool_embeds[keep]
+    print(f"test_images_path {len(test_images_path)} (target excluded)")
     
     # Create experiment directory
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -506,8 +487,15 @@ def run_single_experiment(method, target_idx, seed, config, vlmodel, preprocess_
                                    load_ip_adapter=load_ip, min_data_threshold=min_data_threshold)
     
     # Iterative optimization
+    NUM_PARENTS = 4
     num_loops = config['num_loops']
     processed_paths = set()
+    
+    # Scores of Eqs. (1)-(3): the pool images (index = position in test_images_path), then the generated images
+    value_table = ValueTable(test_set_img_embeds, alpha=0.1, beta=0.1, top_k=NUM_PARENTS,
+                             standardize=config['parent_selection'] == 'value')
+    pool_index = {path: i for i, path in enumerate(test_images_path)}
+    evaluated = {}  # index in value_table -> (reward, loss, image, EEG)
     
     all_chosen_rewards = []
     all_chosen_losses = []
@@ -520,6 +508,7 @@ def run_single_experiment(method, target_idx, seed, config, vlmodel, preprocess_
     fit_eegs = []
     fit_rewards = []
     fit_losses = []
+    fit_indices = []
     
     # Initialize last-round data (for final evaluation)
     final_loop_images = []
@@ -536,6 +525,7 @@ def run_single_experiment(method, target_idx, seed, config, vlmodel, preprocess_
         loop_reward_ten = []
         loop_eeg_ten = []
         loop_loss_ten = []
+        loop_indices = []  # index in value_table of each image in loop_sample_ten
         
         if method == "random_generation":
             # Method 3: Random Generation (Null baseline) - generate random images
@@ -633,16 +623,10 @@ def run_single_experiment(method, target_idx, seed, config, vlmodel, preprocess_
         else:
             # Method 1 & 2: Normal optimization flow
             if t == 0:
-                chosen_rewards, chosen_losses, chosen_images, chosen_eegs = get_prob_random_sample(
-                    test_images_path, encoding_model_path, fs, device, selected_channel_idxes,
-                    processed_paths, target_feature, size=4, method=method, 
-                    eeg_model=eeg_model, sub=sub, dnn=dnn, 
-                    vlmodel=vlmodel, preprocess_train=preprocess_train)
-                
-                loop_sample_ten.extend(chosen_images)
-                loop_eeg_ten.extend(chosen_eegs)
-                loop_reward_ten.extend(chosen_rewards)
-                loop_loss_ten.extend(chosen_losses)
+                sample_image_paths, loop_reward_ten, loop_loss_ten, loop_sample_ten, loop_eeg_ten = evaluate_random_sample(
+                    test_images_path, encoding_model_path, device, processed_paths, target_feature, method, 
+                    eeg_model, sub, vlmodel, preprocess_train)
+                loop_indices.extend(pool_index[path] for path in sample_image_paths)
                 
                 tensor_loop_sample_ten = [preprocess_train(i) for i in loop_sample_ten]    
                 with torch.no_grad():
@@ -684,6 +668,11 @@ def run_single_experiment(method, target_idx, seed, config, vlmodel, preprocess_
                     loop_eeg_ten.extend(synthetic_eegs)
                     all_generated_images.extend(generated_images)
                     
+                    with torch.no_grad():
+                        generated_embeds = vlmodel.encode_image(
+                            torch.stack([preprocess_train(i) for i in generated_images]).to(device))
+                    loop_indices.extend(value_table.extend(generated_embeds))
+                    
                     # Compute rewards for fusion-generated images
                     for idx, eeg in enumerate(synthetic_eegs):
                         if method == "eeg_guidance":
@@ -705,6 +694,7 @@ def run_single_experiment(method, target_idx, seed, config, vlmodel, preprocess_
                     
                     loop_sample_ten.extend(fusion_source_images)
                     loop_eeg_ten.extend(fusion_source_eegs)
+                    loop_indices.extend([fit_indices[idx1], fit_indices[idx2]])
                     all_fusion_source_images.extend(fusion_source_images)
                     
                     # Compute rewards for fusion source images
@@ -723,46 +713,37 @@ def run_single_experiment(method, target_idx, seed, config, vlmodel, preprocess_
                 
                 print(f"[INFO] Fusion complete: generated {len(all_generated_images)} new images, added {len(all_fusion_source_images)} source images")
                 
-                # Greedy sampling (improved): sample based on target instead of generated images
-                # Key change: use target_clip_embed instead of img_embeds
-                greedy_images = []
-                TOP_K = 20  # increase top-k range for more diversity
-                # Match greedy sample count with fusion generation count
-                NUM_GREEDY_SAMPLES = len(all_generated_images)  # total images from fusion per round
+                # Pool retrieval: add new images from the pool, as many as were generated
+                NUM_GREEDY_SAMPLES = len(all_generated_images)
                 
-                # Get indices of available images
-                available_indices = []
-                for i, path in enumerate(test_images_path):
-                    if path not in processed_paths:
-                        available_indices.append(i)
-                
-                if len(available_indices) > 0:
-                    # Key change: compute similarity based on target_clip_embed
-                    available_features = test_set_img_embeds[available_indices]
-                    cosine_similarities = compute_embed_similarity(
-                        target_clip_embed.to(device), 
-                        available_features.to(device)
-                    )
-                    sorted_available_indices = np.argsort(cosine_similarities.cpu())
-                    
-                    # Randomly sample multiple images from top-K
-                    top_indices = sorted_available_indices[-min(TOP_K, len(sorted_available_indices)):]
-                    
-                    # Randomly select NUM_GREEDY_SAMPLES images from top-K (without replacement)
-                    num_to_sample = min(NUM_GREEDY_SAMPLES, len(top_indices))
-                    selected_indices = np.random.choice(top_indices, size=num_to_sample, replace=False)
-                    
+                if method == "target_image_guidance":
+                    # Oracle reference: may use the target image, so retrieve by similarity to it
+                    TOP_K = 20
+                    available_indices = [i for i, path in enumerate(test_images_path) if path not in processed_paths]
                     sample_image_paths = []
-                    for selected_idx in selected_indices:
-                        greedy_image = Image.open(test_images_path[available_indices[selected_idx]]).convert("RGB")
-                        greedy_images.append(greedy_image)
-                        sample_image_paths.append(test_images_path[available_indices[selected_idx]])
-                    
-                    processed_paths.update(sample_image_paths)
-                    print(f"[INFO] Greedy sampling: selected {len(greedy_images)} images from top-{TOP_K} similar to target")
+                    if len(available_indices) > 0:
+                        cosine_similarities = compute_embed_similarity(
+                            target_clip_embed.to(device), 
+                            test_set_img_embeds[available_indices].to(device)
+                        )
+                        top_indices = np.argsort(cosine_similarities.cpu())[-TOP_K:]
+                        selected_indices = np.random.choice(
+                            top_indices, size=min(NUM_GREEDY_SAMPLES, len(top_indices)), replace=False)
+                        sample_image_paths = [test_images_path[available_indices[i]] for i in selected_indices]
+                        processed_paths.update(sample_image_paths)
+                else:
+                    # EEG guidance: one image from the 10 nearest neighbors of each current parent.
+                    # The target image must not be used here, only the target EEG feature is known.
+                    sample_image_paths = sample_parent_neighbors(
+                        img_embeds[:NUM_GREEDY_SAMPLES], test_set_img_embeds, test_images_path, 
+                        processed_paths, top_k=10)
+                
+                greedy_images = [Image.open(path).convert("RGB") for path in sample_image_paths]
+                print(f"[INFO] Pool retrieval: selected {len(greedy_images)} images")
                 
                 synthetic_eegs = generate_eeg_from_image(encoding_model_path, greedy_images, device)
                 loop_sample_ten.extend(greedy_images)
+                loop_indices.extend(pool_index[path] for path in sample_image_paths)
                 loop_eeg_ten.extend(synthetic_eegs)
                 
                 for idx, eeg in enumerate(synthetic_eegs):
@@ -778,20 +759,6 @@ def run_single_experiment(method, target_idx, seed, config, vlmodel, preprocess_
                 del synthetic_eegs, img_embeds
                 torch.cuda.empty_cache()
                 
-                # Select top-4
-                loop_probabilities = softmax(loop_reward_ten)
-                chosen_rewards, chosen_losses, chosen_images, chosen_eegs = select_from_images(
-                    loop_probabilities, loop_reward_ten, loop_loss_ten, loop_sample_ten, loop_eeg_ten, size=4)
-                
-                # Sort by reward
-                combined = list(zip(chosen_rewards, chosen_losses, chosen_images, chosen_eegs))
-                combined.sort(reverse=True, key=lambda x: x[0])
-                chosen_rewards, chosen_losses, chosen_images, chosen_eegs = zip(*combined)
-                chosen_rewards = list(chosen_rewards)
-                chosen_losses = list(chosen_losses)
-                chosen_images = list(chosen_images)
-                chosen_eegs = list(chosen_eegs)
-                
                 tensor_loop_sample_ten = [preprocess_train(i) for i in loop_sample_ten]    
                 with torch.no_grad():
                     tensor_loop_sample_ten_embeds = vlmodel.encode_image(torch.stack(tensor_loop_sample_ten).to(device))        
@@ -802,6 +769,22 @@ def run_single_experiment(method, target_idx, seed, config, vlmodel, preprocess_
                 # Clean up temporary variables (Method 1 & 2 branch)
                 del tensor_loop_sample_ten, tensor_loop_sample_ten_embeds
                 torch.cuda.empty_cache()
+        
+            # Value update, Eqs. (1) and (2)
+            value_table.update(loop_indices, loop_reward_ten)
+            evaluated.update(zip(loop_indices, zip(loop_reward_ten, loop_loss_ten, loop_sample_ten, loop_eeg_ten)))
+            
+            # Select the parents of the next round
+            if config['parent_selection'] == 'round_reward':
+                # Without the value update: softmax over the rewards of this round only
+                positions = np.random.choice(len(loop_indices), size=NUM_PARENTS, replace=False, p=softmax(loop_reward_ten))
+                fit_indices = [loop_indices[i] for i in positions]
+            else:
+                # Algorithm 2: probabilities of Eq. (3), over all images evaluated so far
+                fit_indices = value_table.sample(NUM_PARENTS, candidates=sorted(evaluated))
+            fit_indices = sorted(fit_indices, key=lambda i: evaluated[i][0], reverse=True)
+            chosen_rewards, chosen_losses, chosen_images, chosen_eegs = (
+                list(column) for column in zip(*(evaluated[i] for i in fit_indices)))
         
         # Update fit data
         fit_images = chosen_images
@@ -1248,20 +1231,16 @@ def main():
     generator = Generator4Embeds(device=device)
     pipe = generator.pipe
     
-    # Load test set image embeddings (load once, shared across all experiments)
-    print("Loading test set image embeddings...")
-    test_feature_path = os.environ.get(
-        "MINDPILOT_TEST_IMAGE_FEATURES",
-        os.path.join(PROJECT_ROOT, "data", "clip_embed", "open_clip", "600_image_embeds.pt"),
-    )
-    test_features = torch.load(test_feature_path)
-    test_set_img_embeds = (test_features['img_features'] if isinstance(test_features, dict) else test_features).cpu()
-    print(f"Loaded {test_set_img_embeds.shape[0]} image embeddings")
+    # Embed the image pool (once, shared across all experiments). Computed from the images themselves,
+    # because a stored feature file can have a different length or order than image_dir.
+    print("Computing image pool embeddings...")
+    test_set_img_embeds = encode_image_pool(get_image_pool(image_dir), vlmodel, preprocess_train, device)
+    print(f"Computed {test_set_img_embeds.shape[0]} image embeddings")
     
     # Configure parameters
     config = {
         # 'target_indices': [i for i in range(30)],  # target image indices to test
-        'target_indices': np.linspace(1, 200, 10, dtype=int).tolist(),
+        'target_indices': np.linspace(1, min(200, len(image_list) - 1), 10, dtype=int).tolist(),
         'num_seeds': 1,  # number of random seeds per method
         'num_loops': 10,  # number of iteration rounds per experiment
         'save_path': os.environ.get(
@@ -1271,15 +1250,20 @@ def main():
         'methods': ['eeg_guidance', 'target_image_guidance', 'random_generation'],
         'test_set_img_embeds': test_set_img_embeds,  # shared image embeddings
         'first_run': True,  # flag for first run, needs to load IP adapter
+        # 'value': value update of Algorithm 2; 'value_raw': the same without the division by the SD in Eq. (3);
+        # 'round_reward': no value update, parents drawn by the rewards of the last round
+        'parent_selection': os.environ.get("MINDPILOT_PARENT_SELECTION", "value"),
         'min_data_threshold': 10  # minimum data count threshold; optimization is skipped below this value
     }
     
+    assert config['parent_selection'] in ('value', 'value_raw', 'round_reward')
     os.makedirs(config['save_path'], exist_ok=True)
     
     print(f"\n{'='*80}")
     print("HEURISTIC GENERATION BENCHMARK")
     print(f"{'='*80}")
     print(f"Methods: {config['methods']}")
+    print(f"Parent selection: {config['parent_selection']}")
     print(f"Target indices: {config['target_indices']}")
     print(f"Seeds per method: {config['num_seeds']}")
     print(f"Num loops per experiment: {config['num_loops']}")

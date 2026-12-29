@@ -39,6 +39,12 @@ from model.pseudo_target_model import PseudoTargetModel
 import matplotlib.pyplot as plt
 device = "cuda" if torch.cuda.is_available() else "cpu"
 
+# --- Directory Configuration ---
+image_dir = os.environ.get("MINDPILOT_IMAGE_DIR", os.path.join(PROJECT_ROOT, "test_images"))
+embed_dir = os.environ.get("MINDPILOT_EEG_EMBED_DIR", os.path.join(PROJECT_ROOT, "data", "clip_embed"))
+if not (os.path.isdir(image_dir) and os.path.isdir(embed_dir)):
+    raise SystemExit(f"Missing {image_dir} or {embed_dir}. Run: python experiments/prepare_assets.py")
+
 # --- Model Initialization ---
 print("Loading models...")
 model_type = 'ViT-H-14'
@@ -48,13 +54,6 @@ vlmodel.to(device)
 
 generator = Generator4Embeds(device=device)
 pipe = generator.pipe
-
-# --- Directory Configuration ---
-image_dir = os.environ.get("MINDPILOT_IMAGE_DIR", os.path.join(PROJECT_ROOT, "test_images"))
-embed_dir = os.environ.get(
-    "MINDPILOT_EEG_EMBED_DIR",
-    os.path.join(PROJECT_ROOT, "data", "clip_embed", "2025-09-21"),
-)
 
 image_list = sorted([f for f in os.listdir(image_dir) if f.lower().endswith(('.jpg','.png','.jpeg'))])
 embed_list = sorted([f for f in os.listdir(embed_dir) if f.endswith('_embed.pt')])
@@ -96,7 +95,8 @@ class HeuristicGenerator:
     def latents_to_images(self, latents):
         shift_factor = self.pipe.vae.config.shift_factor if self.pipe.vae.config.shift_factor else 0.0
         latents = (latents / self.pipe.vae.config.scaling_factor) + shift_factor
-        images = self.pipe.vae.decode(latents, return_dict=False)[0]
+        with torch.no_grad():
+            images = self.pipe.vae.decode(latents, return_dict=False)[0]
         images = self.pipe.image_processor.postprocess(images.detach())
         return images
     
@@ -616,10 +616,13 @@ def main():
     
     # Configuration parameters
     config = {
-        # 'target_indices': [i for i in range(30)],  # Target image indices to test
-        'target_indices': np.linspace(1, 200, 30, dtype=int).tolist(),
-        'num_seeds': 1,  # Number of random seeds per method
-        'offline_batch_size': 10,  # Offline data batch size
+        # Same targets as exp-benchmark_heuristic_generation.py, so that the two rows of Table A.3 can be compared
+        'target_indices': np.linspace(1, min(200, len(image_list) - 1), 10, dtype=int).tolist(),
+        # One new image per seed. Table A.3 uses 5, as many images per target as the closed-loop row.
+        'num_seeds': int(os.environ.get("MINDPILOT_NUM_SEEDS", 5)),
+        # Number of image-reward pairs used to fit the pseudo-model. Table A.3 uses 200, i.e. every image of
+        # the pool except the target; if the pool is smaller, all available images are used.
+        'offline_batch_size': int(os.environ.get("MINDPILOT_OFFLINE_PAIRS", 200)),
         'save_path': os.environ.get(
             "MINDPILOT_OUTPUT_DIR",
             os.path.join(PROJECT_ROOT, "outputs", "benchmark_offline_generation"),

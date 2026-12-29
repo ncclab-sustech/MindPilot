@@ -1,16 +1,20 @@
 #!/bin/bash
 
-# Comprehensive evaluation framework run script - 7 methods comparison
-# Usage: bash run_benchmark_total.sh
+# Compare the methods enabled in benchmark_config_total.json
+# Usage: bash experiments/run_benchmark_total.sh
+#        CUDA_VISIBLE_DEVICES=1 bash experiments/run_benchmark_total.sh
+
+# Run from the project root: the paths in the config file are relative to it
+cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 
 # ========== Configuration ==========
-GPU_ID=6
-CONFIG_FILE="benchmark_config_total.json"
-EXP_TYPE="exp1"  # Options: all, exp1, exp2
+GPU_ID="${CUDA_VISIBLE_DEVICES:-0}"
+CONFIG_FILE="experiments/benchmark_config_total.json"
+EXP_TYPE="exp1"  # Options: all, exp1
 
 # ========== Environment Check ==========
 echo "=========================================="
-echo "Comprehensive Evaluation Framework - 7 Optimization Methods Comparison"
+echo "Comprehensive Evaluation Framework"
 echo "=========================================="
 echo ""
 
@@ -25,12 +29,12 @@ echo "Config file: $CONFIG_FILE"
 echo "GPU device: $GPU_ID"
 echo "Experiment type: $EXP_TYPE"
 echo ""
-echo "Supported 7 methods:"
+echo "Methods (the config file selects which ones run):"
 echo "  1. PseudoModel (Offline)         - Offline sampling + GP optimization"
 echo "  2. HeuristicClosedLoop          - Closed-loop iteration (fusion + greedy sampling)"
 echo "  3. DDPO                          - Reinforcement learning (PPO)"
-echo "  4. DPOK                          - Reinforcement learning (KL regularization)"
-echo "  5. D3PO                          - Reinforcement learning (DPO)"
+echo "  4. DPOK                          - Reinforcement learning (KL regularization), not connected yet"
+echo "  5. D3PO                          - Reinforcement learning (DPO), not connected yet"
 echo "  6. BayesianOpt                   - Bayesian optimization"
 echo "  7. CMA-ES                        - Evolution strategy"
 echo ""
@@ -58,7 +62,7 @@ echo "=========================================="
 echo ""
 
 # Set GPU and run
-CUDA_VISIBLE_DEVICES=$GPU_ID python benchmark_framework_total.py \
+CUDA_VISIBLE_DEVICES=$GPU_ID python experiments/benchmark_framework_total.py \
     --config $CONFIG_FILE \
     --exp $EXP_TYPE
 

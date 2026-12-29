@@ -1,5 +1,10 @@
 import os
+import sys
 from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:  # needed when this file is run as a script
+    sys.path.insert(0, str(REPO_ROOT))
 
 import torch
 from torch.nn import CrossEntropyLoss
@@ -16,7 +21,7 @@ import numpy as np
 import torch.nn as nn
 import torchvision.transforms as transforms
 import tqdm
-from eegdatasets_leaveone import EEGDataset
+from model.eegdatasets_leaveone import EEGDataset
 
 from einops.layers.torch import Rearrange, Reduce
 
@@ -29,18 +34,15 @@ from torch import Tensor
 import itertools
 import math
 import re
-import sys
 
-from subject_layers.Transformer_EncDec import Encoder, EncoderLayer
-from subject_layers.SelfAttention_Family import FullAttention, AttentionLayer
-from subject_layers.Embed import DataEmbedding
+from model.subject_layers.Transformer_EncDec import Encoder, EncoderLayer
+from model.subject_layers.SelfAttention_Family import FullAttention, AttentionLayer
+from model.subject_layers.Embed import DataEmbedding
 import numpy as np
-from loss import ClipLoss
+from model.loss import ClipLoss
 import argparse
 from torch import nn
 from torch.optim import AdamW
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def str2bool(value):
@@ -56,7 +58,7 @@ def str2bool(value):
 
 def get_wandb_logger(config):
     try:
-        from util import wandb_logger
+        from model.util import wandb_logger
     except ImportError as exc:
         if exc.name == "wandb":
             raise ImportError(

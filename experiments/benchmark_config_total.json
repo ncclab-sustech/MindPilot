@@ -30,7 +30,7 @@
       "image_dir": "test_images",
       "subject": "sub-01",
       "num_fusions_per_round": 2,
-      "top_k_greedy": 20,
+      "top_k_greedy": 10,
       "initial_sample_size_closedloop": 5,
       "comment": "Heuristic Closed-Loop: Auto-calculates optimal loops from budget (iterative fusion + greedy sampling)"
     },
@@ -46,6 +46,7 @@
       "clip_range": 1e-4,
       "adv_clip_max": 5,
       "num_inference_steps": 8,
+      "eta": 1.0,
       "comment": "DDPO with PPO algorithm"
     },
     

@@ -1,4 +1,17 @@
+import argparse
 import os
+
+if __name__ == '__main__':  # parsed before the slow imports and model loading
+    parser = argparse.ArgumentParser(description="EEG-guided image generation, one closed loop per target image.")
+    parser.add_argument("--start", type=int, default=0, help="index of the first target image")
+    parser.add_argument("--end", type=int, default=200, help="stop before this target index")
+    parser.add_argument("--num_loops", type=int, default=10, help="closed-loop rounds per target")
+    parser.add_argument("--alpha", type=float, default=0.1, help="direct-reward weight, Eq. (1)")
+    parser.add_argument("--beta", type=float, default=0.1, help="reward-propagation weight, Eq. (2)")
+    parser.add_argument("--top_k", type=int, default=4, help="number of best images per round in Eqs. (1) and (2)")
+    parser.add_argument("--raw_scores", action="store_true",
+                        help="do not divide the scores by their standard deviation in Eq. (3); not in the paper")
+    args = parser.parse_args()
 
 proxy = os.environ.get("MINDPILOT_PROXY")
 if proxy:
@@ -22,7 +35,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 # from torchvision import transforms
 from torchvision import models
-from model.utils import load_model_encoder, generate_eeg, save_eeg_signal
+from model.utils import encode_image_pool, load_model_encoder, generate_eeg, save_eeg_signal
 import matplotlib.pyplot as plt
 from model.custom_pipeline_low_level import Generator4Embeds
 from IPython.display import display
@@ -31,6 +44,8 @@ from model.ATMS_retrieval import ATMS, get_eeg_features
 
 import numpy as np
 from util import save_eeg, get_gteeg
+from pool_retrieval import sample_parent_neighbors
+from value_table import ValueTable
 import einops
 from model.pseudo_target_model import PseudoTargetModel
 from huggingface_hub import hf_hub_download
@@ -39,6 +54,12 @@ import logging
 logging.getLogger("diffusers").setLevel(logging.WARNING)
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
+
+# Configure image and embed directories
+image_dir = os.environ.get("MINDPILOT_IMAGE_DIR", os.path.join(PROJECT_ROOT, "test_images"))
+embed_dir = os.environ.get("MINDPILOT_EEG_EMBED_DIR", os.path.join(PROJECT_ROOT, "data", "clip_embed"))
+if not (os.path.isdir(image_dir) and os.path.isdir(embed_dir)):
+    raise SystemExit(f"Missing {image_dir} or {embed_dir}. Run: python experiments/prepare_assets.py")
 
 model_type = 'ViT-H-14'
 
@@ -52,20 +73,13 @@ generator = Generator4Embeds(device=device)
 pipe = generator.pipe
 
 
-# Configure image and embed directories
-image_dir = os.environ.get("MINDPILOT_IMAGE_DIR", os.path.join(PROJECT_ROOT, "test_images"))
-embed_dir = os.environ.get(
-    "MINDPILOT_EEG_EMBED_DIR",
-    os.path.join(PROJECT_ROOT, "data", "clip_embed", "2025-09-21"),
-)
-
 # Get all image and embed paths, sorted to ensure one-to-one correspondence
 image_list = sorted([f for f in os.listdir(image_dir) if f.lower().endswith(('.jpg','.png','.jpeg'))])
 embed_list = sorted([f for f in os.listdir(embed_dir) if f.endswith('_embed.pt')])
 
 
 
-def main_loop(target_idx):
+def main_loop(target_idx, num_loops=10, alpha=0.1, beta=0.1, top_k=4, standardize=True):
     assert target_idx < len(image_list), f"target_idx exceeds image count range ({len(image_list)})"
     assert target_idx < len(embed_list), f"target_idx exceeds embed count range ({len(embed_list)})"
 
@@ -80,6 +94,7 @@ def main_loop(target_idx):
     fs = 250
     selected_channel_idxes = slice(None)
     random.seed(43)
+    np.random.seed(43)
     dnn = 'alexnet'
     encoding_model_path = os.environ.get(
         "MINDPILOT_ENCODING_MODEL",
@@ -302,7 +317,8 @@ def main_loop(target_idx):
         def latents_to_images(self, latents):
             shift_factor = self.pipe.vae.config.shift_factor if self.pipe.vae.config.shift_factor else 0.0
             latents = (latents / self.pipe.vae.config.scaling_factor) + shift_factor
-            images = self.pipe.vae.decode(latents, return_dict=False)[0]
+            with torch.no_grad():
+                images = self.pipe.vae.decode(latents, return_dict=False)[0]
             images = self.pipe.image_processor.postprocess(images.detach())
             return images
 
@@ -418,8 +434,9 @@ def main_loop(target_idx):
     def fusion_image_to_images(Generator, img_embeds, rewards, device, scale, save_path=None):        
             # Randomly select two different indices
         idx1, idx2 = random.sample(range(len(img_embeds)), 2)
-        # Get corresponding embedding vectors and add batch dimension
-        embed1, embed2 = img_embeds[idx1].unsqueeze(0), img_embeds[idx2].unsqueeze(0)
+        # Get corresponding embedding vectors and add batch dimension.
+        # Clone: indexing returns views, and the swap below would overwrite the parents in img_embeds
+        embed1, embed2 = img_embeds[idx1].unsqueeze(0).clone(), img_embeds[idx2].unsqueeze(0).clone()
         embed_len = embed1.size(1)
         start_idx = random.randint(0, embed_len - scale - 1)
         end_idx = start_idx + scale
@@ -440,56 +457,6 @@ def main_loop(target_idx):
 
         return generated_images
 
-
-    def select_from_image_paths(probabilities, similarities, losses, sample_image_paths, synthetic_eegs, device, size):
-        chosen_indices = np.random.choice(len(probabilities), size=size, replace=False, p=probabilities)
-        # print(f"sample_image_paths {len(sample_image_paths)}")
-        # print(f"chosen_indices  {chosen_indices}")
-
-        chosen_similarities = [similarities[idx] for idx in chosen_indices.tolist()] 
-        chosen_losses = [losses[idx] for idx in chosen_indices.tolist()]    
-        chosen_images = [Image.open(sample_image_paths[i]).convert("RGB") for i in chosen_indices.tolist()]        
-        chosen_eegs = [synthetic_eegs[idx] for idx in chosen_indices.tolist()]
-        return chosen_similarities, chosen_losses, chosen_images, chosen_eegs
-
-
-    def select_from_images(probabilities, similarities, losses, images_list, eeg_list, size):
-        chosen_indices = np.random.choice(len(similarities), size=size, replace=False, p=probabilities)
-        # print(f"eeg_list {len(eeg_list)}")
-        # print(f"chosen_indices  {chosen_indices}")    
-        chosen_similarities = [similarities[idx] for idx in chosen_indices.tolist()] 
-        chosen_losses = [losses[idx] for idx in chosen_indices.tolist()]
-        chosen_images = [images_list[idx] for idx in chosen_indices.tolist()]
-        chosen_eegs = [eeg_list[idx] for idx in chosen_indices.tolist()]
-        return chosen_similarities, chosen_losses, chosen_images, chosen_eegs
-
-    def get_prob_random_sample(test_images_path, model_path, fs, device, selected_channel_idxes, processed_paths, target_feature, size):
-        available_paths = [path for path in test_images_path if path not in processed_paths]    
-        sample_image_paths = sorted(random.sample(available_paths, 10))
-        # print(f"sample_image_paths {sample_image_paths}")
-        sample_image_name = []
-        pil_images = []
-        for sample_image_path in sample_image_paths:
-            filename = os.path.basename(sample_image_path).split('.')[0]
-            sample_image_name.append(filename)    
-            pil_images.append(Image.open(sample_image_path).convert("RGB"))
-        synthetic_eegs = generate_eeg_from_image_paths(model_path, sample_image_paths, device)
-
-        similarities = []
-
-        losses = []
-        for idx, eeg in enumerate(synthetic_eegs):  
-            cs, eeg_feature = reward_function_clip_embed(eeg, eeg_model, target_feature, sub, dnn)
-            loss = calculate_loss_clip_embed()
-            similarities.append(cs)
-            losses.append(loss)
-
-        probabilities = softmax(similarities)
-
-
-        chosen_similarities, chosen_losses, chosen_images, chosen_eegs = select_from_image_paths(probabilities, similarities, losses, sample_image_paths, synthetic_eegs, device, size)
-
-        return chosen_similarities, chosen_losses, chosen_images, chosen_eegs
 
     def visualize_top_images(images, similarities, save_folder, iteration):
         """
@@ -516,66 +483,14 @@ def main_loop(target_idx):
         fig.savefig(save_path, bbox_inches='tight', dpi=300)  # Save image file
         print(f"Visualization saved to {save_path}")
 
-    def compute_embed_similarity(img_feature, all_features):
-        """
-        Compute cosine similarity between one image and all other images (result in [0, 1]).
-        :param img_feature: Feature vector of the selected image [D] or [1, D]
-        :param all_features: Feature vectors of all images [N, D]
-        :return: Cosine similarities [N] (range 0-1)
-        """
-        # Ensure inputs are float type
-        img_feature = img_feature.float()
-        all_features = all_features.float()
-
-        # Ensure feature vector is 2D [1, D]
-        if img_feature.dim() == 1:
-            img_feature = img_feature.unsqueeze(0)
-
-        # Check for NaN/Inf values
-        assert torch.isfinite(img_feature).all(), "img_feature contains NaN/Inf values"
-        assert torch.isfinite(all_features).all(), "all_features contains NaN/Inf values"    
-
-        # Normalize feature vectors
-        img_feature = F.normalize(img_feature, p=2, dim=1)
-        all_features = F.normalize(all_features, p=2, dim=1)
-
-        # Compute cosine similarity [-1, 1]
-        cosine_sim = torch.mm(all_features, img_feature.t()).squeeze(1)
-
-        # Map to [0, 1] range
-        cosine_sim = (cosine_sim + 1) / 2  # Method 1: linear scaling
-        # cosine_sim = torch.sigmoid(cosine_sim)  # Method 2: sigmoid
-
-        # Ensure numerical stability
-        cosine_sim = torch.clamp(cosine_sim, 0.0, 1.0)
-
-        return cosine_sim
-
-
-    num_loops = 10
-
     processed_paths = set()
-
-    all_chosen_rewards = []
-    all_chosen_losses = []
-    all_chosen_images = []
-    all_chosen_eegs = []
 
     history_cs = []
     history_eeg = []
-    history_loss = []
-    fit_images = []
-    fit_eegs = []
-    fit_rewards = []
-    fit_losses = []
     save_folder = save_path
 
-    test_feature_path = os.environ.get(
-        "MINDPILOT_TEST_IMAGE_FEATURES",
-        os.path.join(PROJECT_ROOT, "data", "clip_embed", "open_clip", "600_image_embeds.pt"),
-    )
-    test_features = torch.load(test_feature_path)
-    test_set_img_embeds = (test_features['img_features'] if isinstance(test_features, dict) else test_features).cpu()
+    # CLIP features of the image pool: row i belongs to test_images_path[i]
+    test_set_img_embeds = encode_image_pool(test_images_path, vlmodel, preprocess_train, device)
     # Ensure base directory exists
     os.makedirs(save_folder, exist_ok=True)
     
@@ -602,164 +517,69 @@ def main_loop(target_idx):
 
     Generator = HeuristicGenerator(pipe, vlmodel, preprocess_train, device=device)
 
+    def encode_images(images):
+        with torch.no_grad():
+            return vlmodel.encode_image(torch.stack([preprocess_train(i) for i in images]).to(device)).cpu()
+
+    # Database of Algorithm 2: the pool images (index = position in test_images_path), then the generated images
+    NUM_PARENTS = 4
+    database = list(test_images_path)  # path of a pool image, PIL image of a generated one
+    pool_index = {path: i for i, path in enumerate(test_images_path)}
+    database_embeds = test_set_img_embeds
+    value_table = ValueTable(test_set_img_embeds, alpha=alpha, beta=beta, top_k=top_k, standardize=standardize)
+    evaluated = {}  # database index -> (reward, synthetic EEG)
+
+    def load_images(indices):
+        return [database[i] if i >= len(test_images_path) else Image.open(database[i]).convert("RGB") for i in indices]
+
+    def evaluate(indices):
+        """Rewards of images that were not evaluated before; they also become training data of the GP surrogate."""
+        rewards = []
+        for i, eeg in zip(indices, generate_eeg_from_image(encoding_model_path, load_images(indices), device)):
+            reward, _ = reward_function_clip_embed(eeg, eeg_model, target_feature, sub, dnn)
+            evaluated[i] = (reward, eeg)
+            rewards.append(reward)
+        Generator.pseudo_target_model.add_model_data(
+            database_embeds[indices].to(device), (-torch.tensor(rewards) * Generator.reward_scaling_factor).to(device))
+
     for t in range(num_loops):
         print(f"Loop {t + 1}/{num_loops}")
         loop_save_dir = os.path.join(new_exp_dir, f'loop_{t+1}')
         os.makedirs(loop_save_dir, exist_ok=True)
-        loop_sample_ten = []
-        loop_reward_ten = []
-        loop_eeg_ten = []
-        loop_loss_ten = []
 
         if t == 0:
-            chosen_rewards, chosen_losses, chosen_images, chosen_eegs = get_prob_random_sample(test_images_path, 
-                                                                                        encoding_model_path, 
-                                                                                        fs, device, 
-                                                                                        selected_channel_idxes,
-                                                                                        processed_paths, 
-                                                                                        target_feature,
-                                                                                        size=4)
+            round_indices = random.sample(range(len(test_images_path)), 10)
+            processed_paths.update(test_images_path[i] for i in round_indices)
+            evaluate(round_indices)
+        else:
+            # Roulette-wheel selection of the parents: probabilities of Eq. (3), over the images evaluated so far
+            parents = value_table.sample(NUM_PARENTS, candidates=sorted(evaluated))
+            parent_embeds = database_embeds[parents]
 
-            loop_sample_ten.extend(chosen_images)
-            loop_eeg_ten.extend(chosen_eegs)
-            loop_reward_ten.extend(chosen_rewards)
-            loop_loss_ten.extend(chosen_losses)
+            # 1. Crossover and generation
+            generated_images = fusion_image_to_images(
+                Generator, parent_embeds.to(device), [evaluated[i][0] for i in parents], device, 512,
+                save_path=loop_save_dir)
+            generated_embeds = encode_images(generated_images)
+            children = value_table.extend(generated_embeds)
+            database.extend(generated_images)
+            database_embeds = torch.cat([database_embeds, generated_embeds])
 
-            tensor_loop_sample_ten = [preprocess_train(i) for i in loop_sample_ten]    
-            with torch.no_grad():
-                tensor_loop_sample_ten_embeds = vlmodel.encode_image(torch.stack(tensor_loop_sample_ten).to(device))        
-            Generator.pseudo_target_model.add_model_data(torch.tensor(tensor_loop_sample_ten_embeds).to(device), (-torch.tensor(loop_reward_ten) * Generator.reward_scaling_factor).to(device))        
+            # 2. Novelty injection: one unused image from the 10 nearest neighbors of each parent
+            neighbors = [pool_index[path] for path in sample_parent_neighbors(
+                parent_embeds, test_set_img_embeds, test_images_path, processed_paths, top_k=10)]
+            evaluate(children + neighbors)
 
-        else:                            
-            # loop_sample_ten.extend(fit_images)
-            # loop_eeg_ten.extend(fit_eegs)
-            # loop_reward_ten.extend(fit_rewards)
-            # loop_loss_ten.extend(fit_losses)
+            # 3. Elitist preservation: the parents stay in the image set of this round
+            round_indices = children + neighbors + parents
 
-            tensor_fit_images = [preprocess_train(i) for i in fit_images]    
-            with torch.no_grad():
-                img_embeds = vlmodel.encode_image(torch.stack(tensor_fit_images).to(device))    
-            generated_images = fusion_image_to_images(Generator, img_embeds, fit_rewards, device, 512, save_path=loop_save_dir)                                    
-            synthetic_eegs = generate_eeg_from_image(encoding_model_path, generated_images, device)        
+        loop_sample_ten = load_images(round_indices)
+        loop_reward_ten = [evaluated[i][0] for i in round_indices]
+        loop_eeg_ten = [evaluated[i][1] for i in round_indices]
 
-            loop_sample_ten.extend(generated_images)
-            loop_eeg_ten.extend(synthetic_eegs)
-
-            for idx, eeg in enumerate(synthetic_eegs):  
-                cs, eeg_feature = reward_function_clip_embed(eeg, eeg_model, target_feature, sub, dnn)
-                loss = calculate_loss_clip_embed()
-                loop_reward_ten.append(cs)
-                loop_loss_ten.append(loss)
-
-
-            greedy_images = []
-            # with torch.no_grad():
-            #     loop_img_embeds = vlmodel.encode_image(torch.stack([preprocess_train(i) for i in loop_sample_ten]).to(device))
-
-            # Define the top K count for random selection
-            TOP_K = 10  # Adjust this value as needed
-
-            for img_embed in img_embeds:      
-                available_indices = []
-                # available_paths = []            
-                for i, path in enumerate(test_images_path):
-                    if path not in processed_paths:
-                        available_indices.append(i)
-                        # available_paths.append(path)
-
-                sample_image_paths =[]            
-                available_features = test_set_img_embeds[available_indices]
-
-                cosine_similarities = compute_embed_similarity(img_embed.to(device), available_features.to(device))    
-                sorted_available_indices = np.argsort(cosine_similarities.cpu())
-
-                # Get top K indices (K highest similarities)
-                top_indices = sorted_available_indices[-TOP_K:]
-
-                # Randomly select one from top K
-                selected_idx = np.random.choice(top_indices)
-                # print(f"available_paths {len(available_paths)}")            
-                # print(f"available_indices {available_indices}")
-                # print(f"selected_idx {selected_idx}")
-                greedy_image = Image.open(test_images_path[selected_idx]).convert("RGB")
-                greedy_images.append(greedy_image)
-                sample_image_paths.append(test_images_path[selected_idx])
-
-                processed_paths.update(sample_image_paths)   
-
-            synthetic_eegs = generate_eeg_from_image(encoding_model_path, greedy_images, device)            
-
-            loop_sample_ten.extend(greedy_images)
-            loop_eeg_ten.extend(synthetic_eegs)
-
-            for idx, eeg in enumerate(synthetic_eegs):  
-                cs, eeg_feature = reward_function_clip_embed(eeg, eeg_model, target_feature, sub, dnn)
-                loss = calculate_loss_clip_embed()
-                loop_reward_ten.append(cs)
-                loop_loss_ten.append(loss)
-
-
-            loop_probabilities = softmax(loop_reward_ten)    
-            chosen_rewards, chosen_losses, chosen_images, chosen_eegs = select_from_images(loop_probabilities, loop_reward_ten, loop_loss_ten, loop_sample_ten, loop_eeg_ten, size=4)        
-
-            # Sort all four lists by chosen_rewards in descending order
-            combined = list(zip(chosen_rewards, chosen_losses, chosen_images, chosen_eegs))
-            combined.sort(reverse=True, key=lambda x: x[0])  # Sort by rewards in descending order
-
-            # Unzip the sorted data
-            chosen_rewards, chosen_losses, chosen_images, chosen_eegs = zip(*combined)
-
-            # Convert results back to lists (since zip returns tuples)
-            chosen_rewards = list(chosen_rewards)
-            chosen_losses = list(chosen_losses)
-            chosen_images = list(chosen_images)
-            chosen_eegs = list(chosen_eegs)
-
-
-        fit_images = chosen_images
-        fit_eegs = chosen_eegs
-        fit_rewards = chosen_rewards
-        fit_losses = chosen_losses
-
-
-        all_chosen_rewards.extend(chosen_rewards)
-        all_chosen_losses.extend(chosen_losses)
-        all_chosen_images.extend(chosen_images)
-        all_chosen_eegs.extend(chosen_eegs)
-
-        # print(f"chosen_images {len(chosen_images)}")
-        # print(f"chosen_rewards {chosen_rewards}")
-        tensor_loop_sample_ten = [preprocess_train(i) for i in loop_sample_ten]    
-        with torch.no_grad():
-            tensor_loop_sample_ten_embeds = vlmodel.encode_image(torch.stack(tensor_loop_sample_ten).to(device))        
-        Generator.pseudo_target_model.add_model_data(torch.tensor(tensor_loop_sample_ten_embeds).to(device), (-torch.tensor(loop_reward_ten) * Generator.reward_scaling_factor).to(device))        
+        # Value update, Eqs. (1) and (2)
+        value_table.update(round_indices, loop_reward_ten)
         visualize_top_images(loop_sample_ten, loop_reward_ten, loop_save_dir, t)
-
-        # max_similarity = max(loop_reward_ten)
-
-        # max_index = loop_reward_ten.index(max_similarity)
-        # # corresponding_loss = chosen_losses[max_index]
-
-
-        # if len(history_cs) == 0:
-        #     history_cs.append(max_similarity)
-        #     # history_loss.append(corresponding_loss) 
-        # else:
-        #     max_history = max(history_cs)
-        #     if max_similarity > max_history:
-        #         history_cs.append(max_similarity)
-        #         # history_loss.append(corresponding_loss)
-        #     else:
-        #         history_cs.append(max_history)
-        #         # history_loss.append(history_loss[-1])
-
-        # if len(history_cs) >= 2:
-        #     if history_cs[-1] != history_cs[-2]:
-        #         diff = abs(history_cs[-1] - history_cs[-2])
-        #         print(history_cs[-1], history_cs[-2], diff)
-        #         if diff <= 1e-4:
-        #             print("The difference is within 10e-4, stopping.")
-        #             break
 
         max_similarity = max(loop_reward_ten)
         max_index = loop_reward_ten.index(max_similarity)
@@ -785,12 +605,13 @@ def main_loop(target_idx):
                     print("The difference is within 10e-4, stopping.")
                     break
 
-    history_cs
-
-    print(f"chosen_rewards {len(chosen_rewards)}")
-    print(f"all_chosen_losses {len(all_chosen_losses)}")
-    print(f"all_chosen_images {len(all_chosen_images)}")
-    print(f"all_chosen_eegs {len(all_chosen_eegs)}")
+    # The result is the evaluated image with the highest reward. The image with the highest score of the value table is
+    # kept for comparison: the scores also spread to similar images, so its own reward is often lower
+    best_index = value_table.best()[0]
+    load_images([best_index])[0].save(os.path.join(new_exp_dir, "best_score.png"))
+    load_images([max(evaluated, key=lambda i: evaluated[i][0])])[0].save(os.path.join(new_exp_dir, "best_reward.png"))
+    print(f"evaluated images: {len(evaluated)} ({len(database) - len(test_images_path)} generated)")
+    print(f"highest reward: {max(history_cs):.4f}, reward of the image with the highest score: {evaluated[best_index][0]:.4f}")
 
     plt.figure(figsize=(10, 5))
     plt.plot(history_cs, marker='o', markersize=3, label='Similarity')
@@ -806,6 +627,7 @@ def main_loop(target_idx):
     plt.show()
 
 if __name__ == '__main__':
-    for i in range(200):
-        if i<84: continue
-        main_loop(i)
+    for i in range(args.start, min(args.end, len(image_list))):
+        main_loop(i, num_loops=args.num_loops, alpha=args.alpha, beta=args.beta, top_k=args.top_k,
+                  standardize=not args.raw_scores)
+

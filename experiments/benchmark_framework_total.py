@@ -22,6 +22,7 @@ if PROJECT_ROOT not in sys.path:
 
 import time
 import json
+import random
 import torch
 import numpy as np
 from PIL import Image
@@ -65,6 +66,28 @@ class BenchmarkResult:
 import einops
 import torch.nn.functional as F
 from model.pseudo_target_model import PseudoTargetModel
+from pool_retrieval import sample_parent_neighbors
+
+
+# Mean length of the OpenCLIP ViT-H-14 embeddings of the 200 THINGS-EEG2 test images. BO and CMA-ES search over
+# directions (unit vectors); at length 1 the IP-Adapter mostly ignores an embedding, even one of a real photo.
+CLIP_IMAGE_EMBEDDING_NORM = 22.4
+
+
+def ensure_ip_adapter(pipe):
+    """
+    Load the IP-Adapter into pipe if it has none.
+    Without it, diffusers accepts ip_adapter_image_embeds but silently ignores them,
+    so the generated images would not depend on the optimized embedding.
+    """
+    if getattr(pipe.unet, 'encoder_hid_proj', None) is None:
+        pipe.load_ip_adapter(
+            "h94/IP-Adapter", subfolder="sdxl_models", 
+            weight_name="ip-adapter_sdxl_vit-h.bin", 
+            torch_dtype=torch.bfloat16)
+        pipe.set_ip_adapter_scale(0.5)
+    return pipe
+
 
 class HeuristicGenerator:
     """
@@ -114,7 +137,8 @@ class HeuristicGenerator:
     def latents_to_images(self, latents):
         shift_factor = self.pipe.vae.config.shift_factor if self.pipe.vae.config.shift_factor else 0.0
         latents = (latents / self.pipe.vae.config.scaling_factor) + shift_factor
-        images = self.pipe.vae.decode(latents, return_dict=False)[0]
+        with torch.no_grad():
+            images = self.pipe.vae.decode(latents, return_dict=False)[0]
         images = self.pipe.image_processor.postprocess(images.detach())
         return images
 
@@ -394,7 +418,7 @@ class PseudoModelWrapper(BaseMethod):
         else:
             # Standalone mode: load own models
             print("  Loading independent models...")
-            from exp_batch_offline_generation import vlmodel, preprocess_train
+            from benchmark_offline_generation import vlmodel, preprocess_train
             self.vlmodel = vlmodel
             self.preprocess_train = preprocess_train
         
@@ -406,7 +430,7 @@ class PseudoModelWrapper(BaseMethod):
         self.encoding_model = self._load_encoding_model(config['encoding_model_path'])
         
         # Import global Generator and pipe (these don't consume much GPU memory)
-        from exp_batch_offline_generation import HeuristicGenerator, pipe
+        from benchmark_offline_generation import HeuristicGenerator, pipe
         self.generator = HeuristicGenerator(pipe, self.vlmodel, self.preprocess_train, device=device)
         self.pipe = pipe
         
@@ -597,7 +621,7 @@ class HeuristicClosedLoopWrapper(BaseMethod):
         else:
             # Standalone mode: load own models
             print("  Loading independent models...")
-            from exp_batch_offline_generation import vlmodel, preprocess_train
+            from benchmark_offline_generation import vlmodel, preprocess_train
             self.vlmodel = vlmodel
             self.preprocess_train = preprocess_train
         
@@ -608,18 +632,13 @@ class HeuristicClosedLoopWrapper(BaseMethod):
         print("  Loading encoding model...")
         self.encoding_model = self._load_encoding_model(config['encoding_model_path'])
         
-        # Import pipe
-        from exp_batch_offline_generation import pipe
-        
-        # Use shared pipe or load independently
-        if shared_models is not None and shared_models.get('sdxl_pipe') is not None:
-            self.pipe = shared_models.get('sdxl_pipe')
-        else:
-            self.pipe = pipe
+        # Image-embedding pipeline, with the IP-Adapter loaded (the shared RL pipeline has none)
+        from benchmark_offline_generation import pipe
+        self.pipe = ensure_ip_adapter(pipe)
         
         # Initialize HeuristicGenerator (contains PseudoTargetModel)
         # Uses the HeuristicGenerator class defined in this file
-        # Don't auto-load IP adapter (already loaded via shared_models)
+        # Don't auto-load IP adapter (already loaded by ensure_ip_adapter)
         self.generator = HeuristicGenerator(
             self.pipe, 
             self.vlmodel, 
@@ -637,7 +656,7 @@ class HeuristicClosedLoopWrapper(BaseMethod):
         # This allows running as many optimization iterations as possible without exceeding the budget
         self.num_loops_max = config.get('num_loops_closedloop', 999)  # Max loop count cap (default 999, actual determined by budget)
         self.num_fusions_per_round = config.get('num_fusions_per_round', 2)  # Fusions per round
-        self.top_k_greedy = config.get('top_k_greedy', 20)  # Top-k for greedy sampling
+        self.top_k_greedy = config.get('top_k_greedy', 10)  # Nearest neighbors per parent in pool retrieval
         self.initial_sample_size = config.get('initial_sample_size_closedloop', 5)  # Initial sample count
         
         print(f"  Closed-loop params: num_loops_max={self.num_loops_max} (auto from budget), fusions_per_round={self.num_fusions_per_round}")
@@ -707,44 +726,12 @@ class HeuristicClosedLoopWrapper(BaseMethod):
         # Return generated images and source image indices
         return generated_images, (idx1, idx2), fit_images
     
-    def _greedy_sampling(self, target_clip_embed, image_pool, processed_paths, test_set_img_embeds, num_samples):
-        """Target-based greedy sampling"""
-        # Get indices of available images
-        available_indices = []
-        for i, path in enumerate(image_pool):
-            if path not in processed_paths:
-                available_indices.append(i)
-        
-        if len(available_indices) == 0:
-            return []
-        
-        # Compute similarity based on target_clip_embed
-        available_features = test_set_img_embeds[available_indices]
-        
-        # Compute cosine similarity
-        target_norm = torch.nn.functional.normalize(target_clip_embed.float(), p=2, dim=1)
-        available_norm = torch.nn.functional.normalize(available_features.float(), p=2, dim=1)
-        cosine_similarities = torch.mm(available_norm, target_norm.t()).squeeze(1)
-        cosine_similarities = (cosine_similarities + 1) / 2
-        
-        sorted_available_indices = np.argsort(cosine_similarities.cpu())
-        
-        # Randomly sample from top-K
-        top_indices = sorted_available_indices[-min(self.top_k_greedy, len(sorted_available_indices)):]
-        num_to_sample = min(num_samples, len(top_indices))
-        selected_indices = np.random.choice(top_indices, size=num_to_sample, replace=False)
-        
-        # Load selected images
-        greedy_images = []
-        sample_image_paths = []
-        for selected_idx in selected_indices:
-            greedy_image = Image.open(image_pool[available_indices[selected_idx]]).convert("RGB")
-            greedy_images.append(greedy_image)
-            sample_image_paths.append(image_pool[available_indices[selected_idx]])
-        
-        processed_paths.update(sample_image_paths)
-        
-        return greedy_images
+    def _greedy_sampling(self, parent_embeds, image_pool, processed_paths, test_set_img_embeds, num_samples):
+        """Pool retrieval: one unused image from the nearest neighbors of each parent (never of the target)"""
+        sample_image_paths = sample_parent_neighbors(
+            parent_embeds[:num_samples], test_set_img_embeds, image_pool, 
+            processed_paths, top_k=self.top_k_greedy)
+        return [Image.open(path).convert("RGB") for path in sample_image_paths]
     
     def optimize(self, target_eeg_feature, target_idx, budget=50):
         """Run Heuristic Closed-Loop optimization"""
@@ -801,15 +788,7 @@ class HeuristicClosedLoopWrapper(BaseMethod):
         test_set_img_embeds = torch.cat(test_set_img_embeds_list, dim=0).to(self.device)
         del test_set_img_embeds_list, all_images_pil
         
-        # 3. Get target's CLIP embedding
-        target_image_path = image_pool[0] if target_idx >= len(image_pool) else image_pool[target_idx]
-        target_image_pil = Image.open(target_image_path).convert("RGB")
-        with torch.no_grad():
-            target_clip_embed = self.vlmodel.encode_image(
-                self.preprocess_train(target_image_pil).unsqueeze(0).to(self.device)
-            )
-        
-        # 4. Closed-loop iteration
+        # 3. Closed-loop iteration
         processed_paths = set()
         fit_images = []
         fit_eegs = []
@@ -923,10 +902,15 @@ class HeuristicClosedLoopWrapper(BaseMethod):
                 # Update image evaluation count (fusion-generated images + source images)
                 total_images_evaluated += len(all_generated_images) + len(all_fusion_source_images)
                 
-                # Greedy sampling
+                # Pool retrieval around the current parents, best parents first
                 num_greedy_samples = len(all_generated_images)
+                parent_order = np.argsort(fit_rewards)[::-1][:num_greedy_samples]
+                with torch.no_grad():
+                    parent_embeds = self.vlmodel.encode_image(
+                        torch.stack([self.preprocess_train(fit_images[i]) for i in parent_order]).to(self.device)
+                    )
                 greedy_images = self._greedy_sampling(
-                    target_clip_embed, 
+                    parent_embeds, 
                     image_pool, 
                     processed_paths, 
                     test_set_img_embeds, 
@@ -949,7 +933,7 @@ class HeuristicClosedLoopWrapper(BaseMethod):
                     del synthetic_eegs
                     torch.cuda.empty_cache()
                     
-                    print(f"      Greedy sampling: {len(greedy_images)} images from top-{self.top_k_greedy}")
+                    print(f"      Pool retrieval: {len(greedy_images)} images from top-{self.top_k_greedy} neighbors of the parents")
                 
                 # Select top-5 to carry over to next round (consistent with other methods)
                 loop_probabilities = softmax(loop_reward_ten)
@@ -1017,7 +1001,7 @@ class HeuristicClosedLoopWrapper(BaseMethod):
         print(f"  [{self.name}] Training best reward: {np.mean(fit_rewards):.4f}")
         print(f"  [{self.name}] Actual image evaluations during training: {total_images_evaluated} (budget: {budget}, estimated: {estimated_images})")
         
-        # 5. Evaluation phase: select Top-5 from the final round's candidates (original evaluation approach)
+        # 4. Evaluation phase: select Top-5 from the final round's candidates (original evaluation approach)
         # This is the correct evaluation method for HeuristicClosedLoop: candidates are produced iteratively, then the best are selected
         num_eval_samples = 5
         
@@ -1081,7 +1065,7 @@ class HeuristicClosedLoopWrapper(BaseMethod):
         }
         
         # Clean up
-        del test_set_img_embeds, target_clip_embed
+        del test_set_img_embeds
         
         # Clean up final round data (already consumed)
         if len(final_loop_images) > 0:
@@ -1112,7 +1096,7 @@ class HeuristicClosedLoopWrapper(BaseMethod):
 
 
 class DDPOWrapper(BaseMethod):
-    """DDPO method wrapper - based on d3po implementation"""
+    """DDPO method wrapper - based on d3po implementation, sampling in model/ddpo_sampling.py"""
     
     def __init__(self, config, device="cuda", shared_models=None):
         super().__init__(config, device)
@@ -1123,9 +1107,6 @@ class DDPOWrapper(BaseMethod):
         # Import dependencies
         from peft import LoraConfig
         from model.ATMS_retrieval import ATMS, get_eeg_features
-        d3po_path = os.environ.get("MINDPILOT_D3PO_PATH")
-        if d3po_path and d3po_path not in sys.path:
-            sys.path.append(d3po_path)
         
         # Check whether to use shared models
         if shared_models is not None:
@@ -1156,8 +1137,9 @@ class DDPOWrapper(BaseMethod):
         self.clip_range = config.get('clip_range', 1e-4)
         self.adv_clip_max = config.get('adv_clip_max', 5)
         self.num_inference_steps = config.get('num_inference_steps', 8)
-        self.guidance_scale = 0.0
-        self.eta = 0.0
+        self.eta = config.get('eta', 1.0)  # Sampling noise. Must be above 0: DDPO has no policy gradient without it
+        self.next_seed = lambda: torch.randint(2**62, (1,)).item()  # Noise seed of the next batch, from the seeded global state
+        self.after_update = None  # Optional function, called with the number of images seen after each update
         
         # Freeze non-trainable components
         self.pipe.vae.requires_grad_(False)
@@ -1229,8 +1211,7 @@ class DDPOWrapper(BaseMethod):
     
     def optimize(self, target_eeg_feature, target_idx, budget=50):
         """Run DDPO optimization (based on d3po, using gradient accumulation to avoid GPU memory spikes)"""
-        from d3po_pytorch.diffusers_patch.pipeline_with_logprob_sdxl import pipeline_with_logprob
-        from d3po_pytorch.diffusers_patch.ddim_with_logprob import ddim_step_with_logprob
+        from model.ddpo_sampling import pipeline_with_logprob
         
         # Step 1: Remove all existing LoRA adapters (avoid conflicts with other methods)
         print(f"  [{self.name}] Setting up LoRA adapter...")
@@ -1281,15 +1262,13 @@ class DDPOWrapper(BaseMethod):
                 
                 # Create random generator
                 generator = torch.Generator(device=self.device)
-                generator.manual_seed(torch.seed())
+                generator.manual_seed(self.next_seed())
                 
                 with torch.no_grad():
-                    images, latents, log_probs, _ = pipeline_with_logprob(
+                    images, latents, log_probs = pipeline_with_logprob(
                         self.pipe, prompt=prompts,
                         num_inference_steps=self.num_inference_steps,
-                        guidance_scale=self.guidance_scale,
-                        eta=self.eta, output_type="pt", return_dict=False,
-                        generator=generator,
+                        eta=self.eta, generator=generator,
                     )
                 
                 # Convert to PIL and immediately move to CPU
@@ -1352,16 +1331,8 @@ class DDPOWrapper(BaseMethod):
                 # Mark latents as requiring gradients
                 sample["latents"].requires_grad = True
                 
-                # Define callback function
-                def callback_func(pipe_self, step_index, timestep, callback_kwargs):
-                    nonlocal sample, num_train_timesteps
-                    
-                    if step_index >= num_train_timesteps:
-                        return {"latents": sample["next_latents"][:, step_index]}
-                    
-                    log_prob = callback_kwargs["log_prob"]
-                    
-                    # Compute PPO loss
+                # Accumulate the PPO loss of one denoising step
+                def ppo_step(step_index, log_prob):
                     advantages = torch.clamp(
                         sample["advantages"], -self.adv_clip_max, self.adv_clip_max
                     )
@@ -1371,44 +1342,31 @@ class DDPOWrapper(BaseMethod):
                         ratio, 1.0 - self.clip_range, 1.0 + self.clip_range
                     )
                     loss = torch.mean(torch.maximum(unclipped_loss, clipped_loss))
-                    
-                    # Backpropagation
                     loss.backward()
-                    
-                    # Update parameters at the last training timestep
-                    if step_index == num_train_timesteps - 1:
-                        torch.nn.utils.clip_grad_norm_(self.pipe.unet.parameters(), max_norm=1.0)
-                        self.optimizer.step()
-                        self.optimizer.zero_grad(set_to_none=True)
-                    
-                    return {"latents": sample["next_latents"][:, step_index]}
                 
-                # Execute training
-                with torch.set_grad_enabled(True):
-                    train_out = pipeline_with_logprob(
-                        self.pipe,
-                        prompt=prompts,
-                        latents=sample["latents"][:, 0],
-                        num_inference_steps=self.num_inference_steps,
-                        guidance_scale=self.guidance_scale,
-                        eta=self.eta,
-                        output_type="latent",
-                        return_dict=False,
-                        callback_on_step_end=callback_func,
-                        callback_on_step_end_tensor_inputs=["log_prob"],
-                        log_probs_given_trajectory=sample["next_latents"],
-                        enable_grad=True,
-                        enable_grad_checkpointing=True,
-                    )
+                # Score the stored trajectory again with gradients, on the first denoising steps only
+                pipeline_with_logprob(
+                    self.pipe, prompt=prompts,
+                    latents=sample["latents"][:, 0],
+                    num_inference_steps=self.num_inference_steps,
+                    eta=self.eta,
+                    given_trajectory=sample["next_latents"],
+                    step_callback=ppo_step,
+                    max_steps=num_train_timesteps,
+                )
+                torch.nn.utils.clip_grad_norm_(self.pipe.unet.parameters(), max_norm=1.0)
+                self.optimizer.step()
+                self.optimizer.zero_grad(set_to_none=True)
                 
                 # Immediately clean up current batch data to release GPU memory
                 sample["latents"].requires_grad = False
                 # DDPO: ensure gradients are fully zeroed (prevent gradient accumulation causing OOM)
                 self.optimizer.zero_grad(set_to_none=True)
-                # Delete callback function to release its captured variables
-                del callback_func
-                del sample, latents, log_probs, pil_images, synthetic_eegs, batch_rewards, train_out
+                del sample, latents, log_probs, pil_images, synthetic_eegs, batch_rewards
                 torch.cuda.empty_cache()
+                
+                if self.after_update is not None:
+                    self.after_update(total_samples_count)
                 
                 # Print progress
                 if (batch_idx + 1) % max(1, num_batches_per_epoch // 5) == 0:
@@ -1426,14 +1384,12 @@ class DDPOWrapper(BaseMethod):
         with torch.no_grad():
             for _ in range(num_eval_samples):
                 generator = torch.Generator(device=self.device)
-                generator.manual_seed(torch.seed())
+                generator.manual_seed(self.next_seed())
                 
-                eval_images, _, _, _ = pipeline_with_logprob(
+                eval_images, _, _ = pipeline_with_logprob(
                     self.pipe, prompt=[""],
                     num_inference_steps=self.num_inference_steps,
-                    guidance_scale=self.guidance_scale,
-                    eta=self.eta, output_type="pt", return_dict=False,
-                    generator=generator,
+                    eta=self.eta, generator=generator,
                 )
                 
                 eval_pil = [Image.fromarray((img.float().cpu().numpy().transpose(1,2,0)*255).astype(np.uint8)) 
@@ -1698,21 +1654,20 @@ class BayesianOptimizationWrapper(BaseMethod):
             self.vlmodel = shared_models.get('vlmodel')
             self.preprocess_train = shared_models.get('preprocess_train')
             
-            # Use the shared SDXL pipeline (via Generator)
-            self.pipe = shared_models.get('sdxl_pipe')
-            if self.pipe is None:
-                raise ValueError("Shared SDXL pipeline not found!")
+            # Image-embedding pipeline, with the IP-Adapter loaded (the shared RL pipeline has none)
+            from benchmark_offline_generation import pipe
+            self.pipe = ensure_ip_adapter(pipe)
         else:
             print("  Loading independent models...")
-            from exp_batch_offline_generation import vlmodel, preprocess_train
+            from benchmark_offline_generation import vlmodel, preprocess_train
             self.vlmodel = vlmodel
             self.preprocess_train = preprocess_train
             self.eeg_model = self._load_eeg_model(config['eeg_model_path'])
             self.encoding_model = self._load_encoding_model(config['encoding_model_path'])
             
             # Standalone mode: load pipe
-            from exp_batch_offline_generation import pipe
-            self.pipe = pipe
+            from benchmark_offline_generation import pipe
+            self.pipe = ensure_ip_adapter(pipe)
         
         self.subject = config.get('subject', 'sub-01')
         
@@ -1726,8 +1681,9 @@ class BayesianOptimizationWrapper(BaseMethod):
         self.xi = config.get('xi', 0.01)  # EI/POI exploration parameter
         self.n_initial_points = config.get('n_initial_points', 10)  # Number of initial random samples
         
-        # CLIP embedding dimension
+        # CLIP embedding dimension, and the length given to the unit vectors of the search
         self.clip_dim = 1024
+        self.embedding_norm = config.get('embedding_norm', CLIP_IMAGE_EMBEDDING_NORM)
         
         # Image generation parameters
         self.num_inference_steps = 8
@@ -1754,12 +1710,12 @@ class BayesianOptimizationWrapper(BaseMethod):
         """
         Generate a PIL image directly from a CLIP embedding (using IP-Adapter)
         Args:
-            clip_embedding: np.ndarray, shape (1024,)
+            clip_embedding: np.ndarray, shape (1024,), multiplied by self.embedding_norm before use
         Returns:
             PIL.Image
         """
-        # Convert to torch tensor
-        clip_tensor = torch.tensor(clip_embedding, device=self.device, dtype=torch.float32).unsqueeze(0)
+        # Convert to torch tensor, at the length the IP-Adapter was trained on
+        clip_tensor = torch.tensor(clip_embedding * self.embedding_norm, device=self.device, dtype=torch.float32).unsqueeze(0)
         
         # Generate image directly from CLIP embedding using IP-Adapter (no PseudoTargetModel needed)
         with torch.no_grad():
@@ -2039,21 +1995,20 @@ class CMAESWrapper(BaseMethod):
             self.vlmodel = shared_models.get('vlmodel')
             self.preprocess_train = shared_models.get('preprocess_train')
             
-            # Use the shared SDXL pipeline (via Generator)
-            self.pipe = shared_models.get('sdxl_pipe')
-            if self.pipe is None:
-                raise ValueError("Shared SDXL pipeline not found!")
+            # Image-embedding pipeline, with the IP-Adapter loaded (the shared RL pipeline has none)
+            from benchmark_offline_generation import pipe
+            self.pipe = ensure_ip_adapter(pipe)
         else:
             print("  Loading independent models...")
-            from exp_batch_offline_generation import vlmodel, preprocess_train
+            from benchmark_offline_generation import vlmodel, preprocess_train
             self.vlmodel = vlmodel
             self.preprocess_train = preprocess_train
             self.eeg_model = self._load_eeg_model(config['eeg_model_path'])
             self.encoding_model = self._load_encoding_model(config['encoding_model_path'])
             
             # Standalone mode: load pipe
-            from exp_batch_offline_generation import pipe
-            self.pipe = pipe
+            from benchmark_offline_generation import pipe
+            self.pipe = ensure_ip_adapter(pipe)
         
         self.subject = config.get('subject', 'sub-01')
         
@@ -2065,8 +2020,9 @@ class CMAESWrapper(BaseMethod):
         self.population_size = config.get('population_size', 10)
         self.sigma = config.get('sigma', 0.5)
         
-        # CLIP embedding dimension
+        # CLIP embedding dimension, and the length given to the unit vectors of the search
         self.clip_dim = 1024
+        self.embedding_norm = config.get('embedding_norm', CLIP_IMAGE_EMBEDDING_NORM)
         
         # Image generation parameters
         self.num_inference_steps = 8
@@ -2080,12 +2036,12 @@ class CMAESWrapper(BaseMethod):
         """
         Generate a PIL image directly from a CLIP embedding (using IP-Adapter)
         Args:
-            clip_embedding: np.ndarray, shape (1024,)
+            clip_embedding: np.ndarray, shape (1024,), multiplied by self.embedding_norm before use
         Returns:
             PIL.Image
         """
-        # Convert to torch tensor
-        clip_tensor = torch.tensor(clip_embedding, device=self.device, dtype=torch.float32).unsqueeze(0)
+        # Convert to torch tensor, at the length the IP-Adapter was trained on
+        clip_tensor = torch.tensor(clip_embedding * self.embedding_norm, device=self.device, dtype=torch.float32).unsqueeze(0)
         
         # Generate image directly from CLIP embedding using IP-Adapter (no PseudoTargetModel needed)
         with torch.no_grad():
@@ -2139,6 +2095,7 @@ class CMAESWrapper(BaseMethod):
         es = cma.CMAEvolutionStrategy(x0, self.sigma, {
             'popsize': self.population_size,
             'maxiter': budget // self.population_size,
+            'seed': np.random.randint(1, 2**31),  # without it cma takes its seed from the clock and ignores ours
             'verb_disp': 0,  # Disable verbose output
             'verbose': -1
         })
@@ -2388,15 +2345,16 @@ class BenchmarkFramework:
         encoding_model.eval()
         shared_models['encoding_model'] = encoding_model
         
-        # Load CLIP model (if PseudoModel is enabled)
-        if 'pseudo_model' in enabled_methods:
+        # Load CLIP model (for the methods that embed images)
+        if 'pseudo_model' in enabled_methods or 'heuristic_closedloop' in enabled_methods:
             print("  Loading shared CLIP model...")
-            from exp_batch_offline_generation import vlmodel, preprocess_train
+            from benchmark_offline_generation import vlmodel, preprocess_train
             shared_models['vlmodel'] = vlmodel
             shared_models['preprocess_train'] = preprocess_train
         
-        # Important: create a shared SDXL pipeline for methods that need it
-        rl_methods = ['ddpo', 'dpok', 'd3po', 'bayesian_opt', 'cma_es']
+        # Important: create a shared SDXL pipeline for the RL methods. The methods that search in
+        # CLIP embedding space use the pipeline with the IP-Adapter instead (see ensure_ip_adapter).
+        rl_methods = ['ddpo', 'dpok', 'd3po']
         if any(m in enabled_methods for m in rl_methods):
             print("  Loading shared SDXL pipeline...")
             shared_models['sdxl_pipe'] = self._create_shared_sdxl_pipeline(self.device)
@@ -2557,7 +2515,8 @@ class BenchmarkFramework:
             torch.cuda.empty_cache()
             torch.cuda.synchronize()
         
-        # Set random seed
+        # Set random seed (the crossover uses Python's random module)
+        random.seed(seed)
         np.random.seed(seed)
         torch.manual_seed(seed)
         if torch.cuda.is_available():
