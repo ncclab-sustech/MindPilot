@@ -1,0 +1,170 @@
+{
+  "seed": 20200220,
+  "subjects": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  "encoders": {"search": "alexnet_linear", "heldout": "resnet50_linear"},
+  "linear_encoder": {"n_components": 1000, "degree": 4, "max_images": null},
+  "encoder_training": {"epochs": 50, "lr": 1e-5, "weight_decay": 0.0, "batch_size": 64, "max_images": null},
+  "atms_training": {"epochs": 40, "lr": 3e-4, "batch_size": 64, "text_weight": 0.01, "max_images": null},
+  "loop": {
+    "init_images": 10,
+    "rounds": 10,
+    "parents": 4,
+    "neighbors_top_k": 10,
+    "crossover_length": 512,
+    "random_continuations": 200
+  },
+  "gp": {"noise": 1e-4, "lengthscale": 32.0, "outputscale": 0.6931471805599453, "reward_scale": 100.0},
+  "generator": {
+    "num_inference_steps": 8,
+    "ip_adapter_scale": 0.5,
+    "refine_steps": 15,
+    "step_size": 30.0,
+    "step_decay": 0.1
+  },
+  "conditions": {
+    "random_search": {"kind": "random"},
+    "evolution": {"kind": "loop", "reward": "eeg", "guidance": false},
+    "mindpilot": {"kind": "loop", "reward": "eeg", "guidance": true, "gp_min_images": 10},
+    "offline": {"kind": "offline", "reward": "eeg", "guidance": true},
+    "warm_update": {"kind": "offline", "reward": "eeg", "guidance": true, "update_every": 2},
+    "warm_loop": {
+      "kind": "offline", "reward": "eeg", "guidance": true, "update_every": 2,
+      "paper_table": {"alpha": 0.1, "beta": 0.1, "top_k": 4, "standardize": true}
+    },
+    "open_long": {"kind": "offline", "reward": "eeg", "guidance": true, "generated": 100},
+    "update_long": {"kind": "offline", "reward": "eeg", "guidance": true, "generated": 100, "update_every": 2},
+    "loop_long": {
+      "kind": "offline", "reward": "eeg", "guidance": true, "generated": 100, "update_every": 2,
+      "paper_table": {"alpha": 0.1, "beta": 0.1, "top_k": 4, "standardize": true}
+    },
+    "random_long": {"kind": "random", "generated": 100},
+    "target_image": {"kind": "loop", "reward": "target_image", "guidance": true, "gp_min_images": 10},
+    "mindpilot_late_gp": {"kind": "loop", "reward": "eeg", "guidance": true, "gp_min_images": 50},
+    "mindpilot_tuned": {
+      "kind": "loop", "reward": "eeg", "guidance": true, "gp_min_images": 10,
+      "gp_center": true, "selection": "zscore"
+    },
+    "algorithm2": {
+      "kind": "loop", "reward": "eeg", "guidance": true, "gp_min_images": 10,
+      "paper_table": {"alpha": 0.1, "beta": 0.1, "top_k": 4, "standardize": false}
+    },
+    "algorithm2_std": {
+      "kind": "loop", "reward": "eeg", "guidance": true, "gp_min_images": 10,
+      "paper_table": {"alpha": 0.1, "beta": 0.1, "top_k": 4, "standardize": true}
+    },
+    "algorithm2_zreward": {
+      "kind": "loop", "reward": "eeg", "guidance": true, "gp_min_images": 10, "gp_standardize": true,
+      "paper_table": {"alpha": 0.1, "beta": 0.1, "top_k": 4, "standardize": false}
+    },
+    "screen_pool_clip": {"kind": "screen", "reward": "eeg", "space": "clip", "candidates": 0},
+    "screen_pool_low": {"kind": "screen", "reward": "eeg", "space": "low", "candidates": 0},
+    "screen_clip": {"kind": "screen", "reward": "eeg", "space": "clip", "candidates": 4},
+    "screen_low": {"kind": "screen", "reward": "eeg", "space": "low", "candidates": 4},
+    "evolution_zscore": {"kind": "loop", "reward": "eeg", "guidance": false, "selection": "zscore"},
+    "value_search": {"kind": "search", "value_table": {"alpha": 0.1, "beta": 0.05, "selection": "zscore"}},
+    "value_evolution": {
+      "kind": "loop", "reward": "eeg", "guidance": false,
+      "value_table": {"alpha": 0.1, "beta": 0.05, "selection": "zscore"}
+    },
+    "value_evolution_poolref": {
+      "kind": "loop", "reward": "eeg", "guidance": false,
+      "value_table": {"alpha": 0.1, "beta": 0.05, "selection": "zscore", "scale": "pool"}
+    },
+    "mindpilot_value_poolref": {
+      "kind": "loop", "reward": "eeg", "guidance": true, "gp_min_images": 10, "gp_center": true,
+      "value_table": {"alpha": 0.1, "beta": 0.05, "selection": "zscore", "scale": "pool"}
+    },
+    "mindpilot_value": {
+      "kind": "loop", "reward": "eeg", "guidance": true, "gp_min_images": 10, "gp_center": true,
+      "value_table": {"alpha": 0.1, "beta": 0.05, "selection": "zscore"}
+    }
+  },
+  "comparisons": [
+    ["algorithm2", "random_search"],
+    ["algorithm2", "evolution"],
+    ["algorithm2", "offline"],
+    ["algorithm2", "mindpilot"],
+    ["evolution", "random_search"]
+  ],
+  "modes": {
+    "main": {
+      "targets": [30, 69, 75, 90, 133, 152, 153, 174, 181, 199],
+      "seeds": [0, 1, 2],
+      "run_conditions": {
+        "synthetic": ["random_search", "evolution", "algorithm2", "mindpilot", "offline", "target_image"],
+        "real": ["random_search", "evolution", "algorithm2"],
+        "psd": ["random_search", "evolution", "algorithm2"]
+      }
+    },
+    "pilot": {
+      "subjects": [1],
+      "targets": [4, 6, 73, 80, 130, 132, 137, 160, 162, 172],
+      "seeds": [0, 1, 2],
+      "run_conditions": {
+        "synthetic": ["random_search", "value_search", "evolution", "evolution_zscore", "mindpilot",
+                      "mindpilot_late_gp", "mindpilot_tuned", "value_evolution_poolref", "mindpilot_value_poolref",
+                      "algorithm2", "algorithm2_std"]
+      },
+      "comparisons": [
+        ["mindpilot_tuned", "random_search"],
+        ["mindpilot_tuned", "evolution_zscore"],
+        ["mindpilot", "random_search"],
+        ["mindpilot_late_gp", "random_search"],
+        ["value_search", "random_search"],
+        ["value_evolution_poolref", "evolution_zscore"],
+        ["mindpilot_value_poolref", "mindpilot_tuned"]
+      ],
+      "figure": ["random_search", "value_search", "evolution_zscore", "value_evolution_poolref", "mindpilot_tuned",
+                 "mindpilot_value_poolref"]
+    },
+    "psd_pilot": {
+      "subjects": [1],
+      "targets": [4, 6, 73, 80, 130, 132, 137, 160, 162, 172],
+      "seeds": [0, 1, 2],
+      "run_conditions": {"psd": ["random_search", "algorithm2_zreward", "algorithm2"]},
+      "comparisons": [
+        ["algorithm2_zreward", "random_search"],
+        ["algorithm2_zreward", "algorithm2"],
+        ["algorithm2", "random_search"]
+      ]
+    },
+    "eq3": {
+      "targets": [30, 69, 75, 90, 133, 152, 153, 174, 181, 199],
+      "seeds": [0, 1, 2],
+      "run_conditions": {"synthetic": ["algorithm2_std"]}
+    },
+    "screen": {
+      "targets": [30, 69, 75, 90, 133, 152, 153, 174, 181, 199],
+      "seeds": [0, 1, 2],
+      "run_conditions": {
+        "psd": ["random_search", "screen_pool_clip", "screen_pool_low", "screen_clip"],
+        "logpsd": ["random_search", "screen_pool_clip", "screen_pool_low", "screen_clip", "evolution"]
+      }
+    },
+    "warm": {
+      "targets": [30, 69, 75, 90, 133, 152, 153, 174, 181, 199],
+      "seeds": [0, 1, 2],
+      "run_conditions": {"synthetic": ["warm_update", "warm_loop"]}
+    },
+    "long": {
+      "targets": [30, 69, 75, 90, 133, 152, 153, 174, 181, 199],
+      "seeds": [0],
+      "run_conditions": {"synthetic": ["random_long", "open_long", "update_long", "loop_long"]}
+    },
+    "smoke": {
+      "subjects": [1],
+      "targets": [0, 1],
+      "seeds": [0],
+      "encoder_training": {"epochs": 1, "max_images": 640},
+      "linear_encoder": {"n_components": 100, "max_images": 640},
+      "atms_training": {"epochs": 1, "max_images": 640},
+      "loop": {"rounds": 3, "random_continuations": 5},
+      "generator": {"refine_steps": 2},
+      "run_conditions": {
+        "synthetic": ["random_search", "evolution", "mindpilot", "offline", "target_image", "value_search",
+                      "value_evolution_poolref", "mindpilot_value_poolref", "algorithm2", "algorithm2_std"],
+        "real": ["random_search", "mindpilot"]
+      }
+    }
+  }
+}

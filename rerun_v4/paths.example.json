@@ -1,0 +1,15 @@
+{
+  "output_dir": "/path/to/outputs/mindpilot_v4",
+  "eeg_dir": "/path/to/THINGS-EEG2/Preprocessed_data_250Hz",
+  "images": "/path/to/THINGS-EEG2/images_set.zip",
+  "things": "/path/to/THINGS/images",
+  "openclip_weight": "/path/to/openclip_vith14_laion2b/open_clip_model.safetensors",
+  "torchvision_weights": {
+    "alexnet": "/path/to/alexnet-owt-7be5be79.pth",
+    "resnet50": "/path/to/resnet50-0676ba61.pth"
+  },
+  "sdxl_dir": "/path/to/stable-diffusion-xl-base-1.0",
+  "lightning_unet": "/path/to/sdxl_lightning_8step_unet.safetensors",
+  "vae_dir": "/path/to/sdxl-vae-fp16-fix",
+  "ip_adapter": "/path/to/IP-Adapter/sdxl_models/ip-adapter_sdxl_vit-h.safetensors"
+}
