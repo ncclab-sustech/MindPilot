@@ -1,36 +1,11 @@
 #!/bin/bash
-# Commands to setup a new conda environment and install all the necessary packages
-# See the environment.yaml file for "conda env export > environment.yaml" after running this.
+# Create the conda environment "MindPilot" and install requirements.txt into it.
+set -euo pipefail
 
-set -e
+cd "$(dirname "${BASH_SOURCE[0]}")"
 
-conda create -n MindPilot python=3.10.8 -y
-conda activate MindPilot
+conda create -n MindPilot -c conda-forge --override-channels python=3.10 pip -y
+conda run --no-capture-output -n MindPilot python -m pip install -r requirements.txt
 
-conda install numpy matplotlib tqdm scikit-image jupyterlab -y
-conda install -c conda-forge accelerate -y
-
-pip install clip-retrieval clip pandas matplotlib ftfy regex kornia umap-learn
-pip install dalle2-pytorch
-
-pip install open_clip_torch
-
-pip install transformers==4.36.2
-pip install diffusers==0.24.0
-
-pip install braindecode==0.8.1
-
-pip install torchvision==0.20.0 torch==2.5.0
-
-pip install info-nce-pytorch==0.1.0
-pip install pytorch-msssim
-
-pip install reformer_pytorch
-
-pip install mne
-pip install wandb
-pip install einops
-pip install pingouin statsmodels tensorboard timm
-
-echo "Environment 'MindPilot' created successfully!"
-echo "To activate the environment, run: conda activate MindPilot"
+echo
+echo "Environment 'MindPilot' is ready. Activate it with: conda activate MindPilot"

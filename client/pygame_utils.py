@@ -6,16 +6,16 @@ import pygame as pg
 import time
 import gc
 
-from neuracle_api import DataServerThread
-from triggerBox import TriggerBox, PackageSensorPara
-from eeg_process import *
-
 class BaseModel:
     pass
         
 
 class EEGModel:
     def __init__(self):
+        # Imported here so that the rating-only client runs without the EEG hardware packages
+        from neuracle_api import DataServerThread
+        from triggerBox import TriggerBox
+
         self.sample_rate = 250
         self.t_buffer = 300 
         self.thread_data_server = DataServerThread(self.sample_rate, self.t_buffer)
@@ -42,26 +42,6 @@ class EEGModel:
         self.flagstop = True
         self.thread_data_server.stop()
 
-    def save_pre_eeg(self, pre_eeg_path):
-        original_data_path = os.path.join(pre_eeg_path, f'original\{time.strftime("%Y%m%d-%H%M%S")}.npy')
-        preprocess_data_path = os.path.join(pre_eeg_path, f'preprocessed\{time.strftime("%Y%m%d-%H%M%S")}.npy')
-        
-        # Ensure the directory exists
-        os.makedirs(os.path.dirname(original_data_path), exist_ok=True)
-        os.makedirs(os.path.dirname(preprocess_data_path), exist_ok=True)
-
-        data = self.thread_data_server.GetBufferData()
-        np.save(original_data_path, data)
-        print("Pre-experiment data saved!")
-
-        # Perform data preprocessing
-        filters = prepare_filters(fs = self.sample_rate, new_fs=250)
-        real_time_processing(original_data_path, preprocess_data_path, filters)
-        print("Pre-experiment data preprocessed!")
-
-        # Event-based data processing
-        create_event_based_npy(original_data_path, preprocess_data_path, pre_eeg_path)
-        
     def save_labels(self, labels, path):
         labels_path = os.path.join(path, 'labels.npy')
         # Ensure the directory exists
@@ -70,15 +50,6 @@ class EEGModel:
         np.save(labels_path, labels)
         print("Labels saved!")
 
-    def save_instant_eeg(self, instant_eeg_path):
-        data = self.thread_data_server.GetBufferData()
-        event_data_list = create_last_event_npy(data, 1)
-        event_data = event_data_list[0]  # Take the first event data
-        filters = prepare_filters(fs = self.sample_rate, new_fs=250)
-        data = real_time_process(event_data, filters)
-        np.save(os.path.join(instant_eeg_path, f'{time.strftime("%Y%m%d-%H%M%S")}.npy'), data)
-        print("Instant EEG data saved!")
-        
     def save_eeg(self, instant_eeg_path, file_name):
         # Ensure the directory exists
         os.makedirs(instant_eeg_path, exist_ok=True)
@@ -87,11 +58,6 @@ class EEGModel:
         np.save(os.path.join(instant_eeg_path, f'{file_name}.npy'), data)
         print("Instant EEG data saved!")
 
-    def get_event_data(self):
-        data = self.thread_data_server.GetBufferData()
-        event_data_list = create_last_event_npy(data, 1)
-        return event_data_list
-    
     def get_next_sequence(self):
         # Ensure we don't exceed the list bounds
         if self.current_sequence * self.num_per_event >= len(self.sequence_indices):

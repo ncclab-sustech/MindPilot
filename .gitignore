@@ -7,6 +7,7 @@ __pycache__/
 
 # Local environments and secrets
 .env
+.table1-deps/
 .env.*
 !.env.example
 
@@ -23,6 +24,8 @@ encoding/images_set/
 encoding/pretrain_weights/*
 !encoding/pretrain_weights/
 !encoding/pretrain_weights/download_pretrain_weights.py
+!encoding/pretrain_weights/weight_sources.json
+encoding/table1_reproduction/reports/
 encoding/sub-*/
 encoding/synthesizing_eeg_data/logs/
 encoding/synthesizing_eeg_data/correlation_results/
@@ -41,3 +44,17 @@ encoding/synthesizing_eeg_data/correlation_results/
 *.pkl
 *.tar
 *.tar.gz
+
+# Test images and recordings from the experiment client and server
+test_images/
+client/data/
+client/instant_eeg/
+server/data/
+
+# v4 simulation rerun: local paths and logs
+rerun_v4/paths.json
+rerun_v4/logs/
+
+# Image pool of the interactive search notebook
+image_select/
+target_images/

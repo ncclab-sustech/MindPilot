@@ -1,0 +1,10 @@
+# Experiment client. It does not need PyTorch.
+numpy
+pillow
+requests
+pygame
+python-socketio[client]
+
+# EEG recording only (not needed with --no_eeg)
+pyserial
+pyedflib

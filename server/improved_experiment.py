@@ -3,37 +3,46 @@ Closed-loop experiment server for ML-based image-EEG-rating collection.
 This server implements an interactive experiment framework for collecting user ratings
 on images and EEG data, and generating new images through optimization algorithms.
 
-Experimenter Instructions
+Experimenter instructions
 
-First, collect two rounds per subject, naming output_save_path as {name}_{male/female}_1 and {name}_{male/female}_2
+Give each participant an anonymous ID and never put a name in a folder or file name. Collect two
+sessions per participant and set MINDPILOT_OUTPUT_DIR to a separate folder for each run, for example
+server/outputs/p01_s1/rating.
 
-
-1. First task:
-
-Set use_eeg to False
-
-Set output_save_path to rating
-
-2. Second task:
-
-Set use_eeg to True
-
-Two feature types: clip and psd, set output_save_path to clip and psd respectively
-
+1. Ratings only:            python server/improved_experiment.py --no_eeg
+2. EEG, CLIP-space feature: python server/improved_experiment.py --feature_type clip
+3. EEG, power spectrum:     python server/improved_experiment.py --feature_type psd
 """
 
 
 
+import argparse
 import base64
 import json
 import os
 import random
+import sys
 import time
 import shutil
 from threading import Event
 import io
 from pathlib import Path
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+if __name__ == '__main__':  # parsed before the slow imports and model loading
+    parser = argparse.ArgumentParser(description="MindPilot experiment server.")
+    parser.add_argument("--host", default=os.environ.get("MINDPILOT_HOST", "0.0.0.0"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("MINDPILOT_PORT", "45525")))
+    parser.add_argument("--feature_type", choices=["clip", "psd"], help="EEG feature to match (default: clip)")
+    parser.add_argument("--no_eeg", action="store_true", help="use ratings only, without EEG recording")
+    args = parser.parse_args()
+    if args.feature_type:
+        os.environ["MINDPILOT_FEATURE_TYPE"] = args.feature_type
+    if args.no_eeg:
+        os.environ["MINDPILOT_USE_EEG"] = "false"
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -48,11 +57,9 @@ from flask_socketio import SocketIO, emit
 # Local application/library imports
 from model.custom_pipeline_low_level import Generator4Embeds  # Image generation model
 from model.ATMS_retrieval import ATMS  # EEG feature extraction model
-from modulation_utils import *  # Wildcard import, includes various image processing tools
+from model.utils import encode_image_pool
+from model.modulation_utils import *  # Wildcard import, includes various image processing tools
 from server_utils import *  # Wildcard import, includes server utility functions
-
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def resolve_path(path_like):
@@ -80,7 +87,8 @@ if proxy:
 
 # Initialize Flask app and Socket.IO
 app = Flask(__name__)
-socketio = SocketIO(app, cors_allowed_origins="*")  # Allow cross-origin requests
+# The routes block on threading events, so the server must use real threads
+socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")  # Allow cross-origin requests
 
 #====================== Global Experiment Parameters ======================
 # Basic experiment settings
@@ -115,16 +123,6 @@ fit_eegs = []                 # EEG data for fitting
 fit_rewards = []              # Reward values for fitting
 fit_losses = []               # Loss values for fitting
 
-
-# Pre-loaded test set embeddings. Required by the greedy image-selection stage.
-test_set_img_embeds_path = env_path(
-    "MINDPILOT_TEST_IMG_EMBEDS",
-    Path("data") / "clip_features" / f"{model_type}_features_test.pt",
-)
-if os.path.isfile(test_set_img_embeds_path):
-    test_set_img_embeds = torch.load(test_set_img_embeds_path, map_location="cpu")["img_features"].cpu()
-else:
-    test_set_img_embeds = None
 
 #====================== Path Parameters ======================
 # Image and data paths
@@ -194,9 +192,15 @@ if use_eeg:
 def handle_connect(auth=None):
     """Handle client connection event"""
     print('Client connected')
-    # print('Send: experiment_2_ready')
-    # socketio.emit('experiment_2_ready')  # Notify client that experiment is ready
-    socketio.emit('experiment_1_ready')  # Notify client that experiment is ready
+    # The connection is complete only after this handler returns; an event sent from here never reaches the client
+    sid = request.sid
+
+    def notify_ready():
+        socketio.sleep(1)
+        # socketio.emit('experiment_2_ready', to=sid)  # Notify client that experiment is ready
+        socketio.emit('experiment_1_ready', to=sid)  # Notify client that experiment is ready
+
+    socketio.start_background_task(notify_ready)
 
 
 #====================== Flask Routes ======================
@@ -277,6 +281,9 @@ def experiment_2():
     # Remove target image from test set if present
     if target_image_path in test_images_path:
         test_images_path.remove(target_image_path)
+
+    # CLIP features of the image pool: row i belongs to test_images_path[i]
+    test_set_img_embeds = encode_image_pool(test_images_path, vlmodel, preprocess_train, device)
     
     processed_paths = set()  # Track processed image paths
     
@@ -483,14 +490,6 @@ def experiment_2():
                 if not available_indices:  # Skip if no more unprocessed images
                     continue
 
-                if test_set_img_embeds is None:
-                    raise RuntimeError(
-                        "Greedy image selection requires test-set image embeddings. "
-                        "Set MINDPILOT_TEST_IMG_EMBEDS to a .pt file containing "
-                        "an 'img_features' tensor, or place it at "
-                        f"{test_set_img_embeds_path}."
-                    )
-                        
                 available_features = test_set_img_embeds[available_indices]
                 
                 # Compute cosine similarity
@@ -998,6 +997,6 @@ def send_images_and_collect_ratings_and_eeg(image_paths, save_dir, num_of_events
     return processed_event_data_list
 
 if __name__ == '__main__':
-    host = os.environ.get("MINDPILOT_HOST", "0.0.0.0")
-    port = int(os.environ.get("MINDPILOT_PORT", "45525"))
-    socketio.run(app, host=host, port=port)
+    print(f"Server ready on {args.host}:{args.port}")
+    socketio.run(app, host=args.host, port=args.port, allow_unsafe_werkzeug=True)
+

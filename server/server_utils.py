@@ -476,7 +476,8 @@ def generate_eeg_from_image_paths(model_path, test_image_list, save_dir, device)
 
 def load_model_encoder(model_path, device):
     model = create_model(device, 'alexnet')
-    checkpoint = torch.load(model_path, map_location=device)
+    # The published checkpoint also stores its training arguments, which PyTorch >= 2.6 refuses by default
+    checkpoint = torch.load(model_path, map_location=device, weights_only=False)
     model.load_state_dict(checkpoint['best_model'])
     model.eval()
     return model  
@@ -601,7 +602,8 @@ def fusion_image_to_images(Generator, img_embeds, rewards, device, save_path, sc
         # Randomly select two different indices
     idx1, idx2 = random.sample(range(len(img_embeds)), 2)
     # Get corresponding embedding vectors and add batch dimension
-    embed1, embed2 = img_embeds[idx1].unsqueeze(0), img_embeds[idx2].unsqueeze(0)
+    # Clone: indexing returns views, and the swap below would overwrite the parents in img_embeds
+    embed1, embed2 = img_embeds[idx1].unsqueeze(0).clone(), img_embeds[idx2].unsqueeze(0).clone()
     embed_len = embed1.size(1)
     start_idx = random.randint(0, embed_len - scale - 1)
     end_idx = start_idx + scale
@@ -764,7 +766,8 @@ class HeuristicGenerator:
     def latents_to_images(self, latents):
         shift_factor = self.pipe.vae.config.shift_factor if self.pipe.vae.config.shift_factor else 0.0
         latents = (latents / self.pipe.vae.config.scaling_factor) + shift_factor
-        images = self.pipe.vae.decode(latents, return_dict=False)[0]
+        with torch.no_grad():
+            images = self.pipe.vae.decode(latents, return_dict=False)[0]
         images = self.pipe.image_processor.postprocess(images.detach())
         return images
     

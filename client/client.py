@@ -1,3 +1,4 @@
+import argparse
 import base64
 from io import BytesIO
 import requests
@@ -11,16 +12,12 @@ from pygame_utils import EEGModel, BaseModel, View, EEGController, BaseControlle
 import socketio
 import shutil
 
-pre_eeg_path = f'client\pre_eeg'
-instant_eeg_path = f'client\instant_eeg'
-instant_image_path = f'client\data\instant_image'
-image_set_path = f'stimuli_SX' 
-    
+instant_eeg_path = os.path.join('client', 'instant_eeg')
+instant_image_path = os.path.join('client', 'data', 'instant_image')
 
-selected_channels = []
-use_eeg= True
-
-url = 'http://10.20.97.33:45525'
+# Set from the command line below
+use_eeg = True
+url = None
 
 sio = socketio.Client() 
 
@@ -174,15 +171,21 @@ def image_for_collection(data):
 def experiment_finished(data):
     print(data['message'])
     if use_eeg:
-        controller.stop_collection()
+        controller.model.stop_data_collection()
     # Disconnect
     sio.disconnect()
-    quit
+    controller.running = False
 
 
 if __name__ == '__main__':
-    global controller
-    
+    parser = argparse.ArgumentParser(description="MindPilot experiment client.")
+    parser.add_argument("--server_ip", default="127.0.0.1", help="address of the machine running the server")
+    parser.add_argument("--port", type=int, default=45525)
+    parser.add_argument("--no_eeg", action="store_true", help="collect ratings only, without EEG recording")
+    args = parser.parse_args()
+    use_eeg = not args.no_eeg
+    url = f"http://{args.server_ip}:{args.port}"
+
     if (use_eeg):
         model = EEGModel()
         view = View()

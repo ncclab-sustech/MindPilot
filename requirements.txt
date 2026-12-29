@@ -1,0 +1,37 @@
+# Versions the code was tested with (Python 3.10).
+# diffusers must be at least 0.28: older releases lack diffusers.callbacks, which model/extended_diffusers.py imports.
+torch==2.5.0
+torchvision==0.20.0
+diffusers==0.31.0
+transformers==4.46.3
+accelerate==1.1.1
+huggingface_hub==0.26.5
+peft==0.13.2
+open_clip_torch==2.29.0
+gpytorch==1.13
+numpy==1.26.4
+safetensors
+scipy
+scikit-learn
+pandas
+joblib
+einops
+natsort
+mne
+matplotlib
+seaborn
+pillow
+requests
+tqdm
+wandb
+tensorboard
+timm
+ipython
+jupyterlab
+
+# CMA-ES baseline in experiments/run_benchmark_total.sh
+cma
+
+# Experiment server
+flask
+flask-socketio
