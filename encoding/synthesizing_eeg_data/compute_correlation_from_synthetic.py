@@ -18,7 +18,14 @@ from tqdm import tqdm
 from sklearn.utils import resample
 from scipy.stats import pearsonr as corr
 from sklearn.metrics import explained_variance_score
-from encoding_config import BRAIN_REGIONS, EEG_DATA_DIR, PROJECT_DIR
+from encoding_config import (
+    BRAIN_REGIONS,
+    EEG_DATA_DIR,
+    PROJECT_DIR,
+    align_eeg_times_to_tensor,
+    load_npy_dict,
+    time_window_indices_from_times,
+)
 
 def load_biological_eeg_test_data(sub):
     """Load the biological EEG test data for a subject.
@@ -32,31 +39,33 @@ def load_biological_eeg_test_data(sub):
     -------
     y_test : ndarray
         Biological EEG test data.
+    times : ndarray
+        EEG time axis in seconds, aligned to ``y_test``.
+    ch_names : list of str
+        Channel order of ``y_test``.
     """
     selected_channels = BRAIN_REGIONS['occipital_parietal']
 
     data_dir = os.path.join(EEG_DATA_DIR, f'sub-{sub:02d}')
     test_file = 'preprocessed_eeg_test.npy'
-    data = np.load(os.path.join(data_dir, test_file), allow_pickle=True)
+    data = load_npy_dict(os.path.join(data_dir, test_file))
 
     # Get channel indices for selected visual channels
     ch_names = data['ch_names']
-    selected_indices = [ch_names.index(ch) for ch in selected_channels if ch in ch_names]
+    missing = [ch for ch in selected_channels if ch not in ch_names]
+    if missing:
+        raise ValueError(f'Missing posterior channels: {missing}')
+    selected_indices = [ch_names.index(ch) for ch in selected_channels]
 
     y_test = data['preprocessed_eeg_data']
-    times = np.round(data['times'], 2)
+    times = align_eeg_times_to_tensor(data['times'], y_test.shape[-1])
 
     # Select only visual channels
     y_test = y_test[:, :, selected_indices, :]
 
-    # Select the time points between 60-500ms
-    times_start = np.where(times == 0.06)[0][0]
-    times_end = np.where(times == 0.51)[0][0]
-    y_test = y_test[:, :, :, times_start:times_end]
+    return y_test, times, list(selected_channels)
 
-    return y_test
-
-def compute_correlation_analysis(y_test_pred, y_test, n_iter=10):
+def compute_correlation_analysis(y_test_pred, y_test, n_iter=100):
     """Compute correlation and explained variance analysis.
 
     Parameters
@@ -169,7 +178,9 @@ def save_correlation_results(project_dir, sub, dnn, pretrained, layers, n_compon
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--project_dir', default=PROJECT_DIR, type=str)
-    parser.add_argument('--n_iter', default=10, type=int)
+    parser.add_argument('--n_iter', default=100, type=int)
+    parser.add_argument('--eval_time_start_ms', default=60.0, type=float)
+    parser.add_argument('--eval_time_end_ms', default=500.0, type=float)
     args = parser.parse_args()
 
     print('>>> Computing correlation from synthetic EEG data <<<')
@@ -179,9 +190,8 @@ def main():
     print('  - n_img_cond: 16540 (all training images)')
     print('  - n_eeg_rep: 4 (all repetitions averaged)')
 
-    # Set random seed for reproducible results
+    # Reset below for every subject, as required by the Gifford protocol.
     seed = 20200220
-    np.random.seed(seed)
 
     # Available subjects
     subjects = list(range(1, 11))  # sub-01 to sub-10
@@ -207,7 +217,10 @@ def main():
 
         # Load biological EEG test data for this subject
         try:
-            y_test_bio = load_biological_eeg_test_data(sub)
+            y_test_bio_full, bio_times, bio_channels = load_biological_eeg_test_data(sub)
+            bio_time_idx, _ = time_window_indices_from_times(
+                bio_times, args.eval_time_start_ms, args.eval_time_end_ms)
+            y_test_bio = y_test_bio_full[:, :, :, bio_time_idx]
             print(f"Loaded biological EEG test data shape: {y_test_bio.shape}")
         except Exception as e:
             print(f"Error loading biological data for subject {sub}: {e}")
@@ -234,26 +247,44 @@ def main():
                 # Extract the actual synthetic data
                 if 'synthetic_data' in y_test_pred_data:
                     synthetic_data = y_test_pred_data['synthetic_data']
-                    # Get the time points that match biological data (60-500ms)
-                    times = y_test_pred_data['times']
-                    times_rounded = np.round(times, 2)
-                    times_start = np.where(times_rounded == 0.06)[0][0]
-                    times_end = np.where(times_rounded == 0.51)[0][0]
+                    first_layer = next(iter(synthetic_data.values()))
+                    synthetic_times = align_eeg_times_to_tensor(
+                        y_test_pred_data['times'], first_layer.shape[-1])
+                    # Synthetic and biological axes are aligned independently
+                    # before equality is checked; comparing raw 300/250 metadata
+                    # lengths caused the historical time-window shift.
+                    if not np.array_equal(synthetic_times, bio_times):
+                        raise ValueError('Synthetic and biological EEG time axes differ')
+                    synthetic_time_idx, _ = time_window_indices_from_times(
+                        synthetic_times,
+                        args.eval_time_start_ms,
+                        args.eval_time_end_ms,
+                    )
+
+                    # The two files may store the channels in different orders,
+                    # so match them by name.
+                    synthetic_channels = list(y_test_pred_data['ch_names'])
+                    missing = [ch for ch in bio_channels if ch not in synthetic_channels]
+                    if missing:
+                        raise ValueError(f'Synthetic EEG lacks channels: {missing}')
+                    channel_idx = [synthetic_channels.index(ch) for ch in bio_channels]
 
                     # Extract and crop the synthetic data to match biological data time window
                     y_test_pred = {}
                     for layer_name, layer_data in synthetic_data.items():
                         # Crop to 60-500ms time window to match biological data
-                        y_test_pred[layer_name] = layer_data[:, :, times_start:times_end]
+                        y_test_pred[layer_name] = layer_data[:, channel_idx][:, :, synthetic_time_idx]
                 else:
-                    # Fallback for older format
-                    y_test_pred = {'appended_layers': y_test_pred_data}
+                    raise ValueError(
+                        'Synthetic EEG must contain synthetic_data and an explicit '
+                        'time axis; an unaligned legacy array cannot be evaluated')
 
                 print(f"Loaded synthetic EEG data for {dnn}")
                 for layer, data in y_test_pred.items():
                     print(f"  Layer {layer}: {data.shape}")
 
                 # Compute correlation analysis
+                np.random.seed(seed)
                 correlation, explained_variance, noise_ceiling = compute_correlation_analysis(
                     y_test_pred, y_test_bio, args.n_iter)
 

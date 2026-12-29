@@ -35,18 +35,25 @@ class OLS_pytorch(object):
 
 		X = torch.from_numpy(X).float()
 		y = torch.from_numpy(y).float()
+		# The encoding caller historically passes targets as
+		# (n_targets, n_samples).  Convert once to the conventional
+		# (n_samples, n_targets) multivariate OLS layout.
+		if y.shape[0] != X.shape[0] and y.shape[1] == X.shape[0]:
+			y = y.t()
+		if y.shape[0] != X.shape[0]:
+			raise ValueError(
+				f'X/y sample mismatch: X={tuple(X.shape)}, y={tuple(y.shape)}')
 		if self.use_gpu:
 			X = X.cuda()
 			y = y.cuda()
 		XtX = torch.matmul(X.t(),X)
-		Xty = torch.matmul(X.t(),y.unsqueeze(2))
-		XtX = XtX.unsqueeze(0)
-		XtX = torch.repeat_interleave(XtX, y.shape[0], dim=0)
-		# betas_cholesky, _ = torch.solve(Xty, XtX)
-		# torch.solve was removed in newer PyTorch versions.
-		betas_cholesky = torch.linalg.solve(XtX, Xty)
-		self.coefficients = betas_cholesky
-		return betas_cholesky
+		Xty = torch.matmul(X.t(), y)
+		# Solve all EEG channel/time targets with one factorization.  The old
+		# code repeated the same 1001x1001 normal matrix once per target (4250
+		# copies for 17x250 EEG), consuming tens of GB and needlessly solving
+		# thousands of identical systems.
+		self.coefficients = torch.linalg.solve(XtX, Xty)
+		return self.coefficients.t().detach().cpu().numpy()
 
 	def predict(self, entry):
 		if len(entry.shape) == 1:
@@ -57,8 +64,7 @@ class OLS_pytorch(object):
 			entry = entry.cuda()
 		prediction = torch.matmul(entry,self.coefficients)
 		prediction = prediction.cpu().numpy()
-		prediction = np.squeeze(prediction).T
-		return prediction
+		return np.asarray(prediction)
 
 	def score(self):
 		prediction = torch.matmul(self.X,self.coefficients)

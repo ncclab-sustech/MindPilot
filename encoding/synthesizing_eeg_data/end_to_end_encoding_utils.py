@@ -96,21 +96,34 @@ def load_eeg_data(args, idx_val):
 	import os
 	import numpy as np
 	import torch
-	from encoding_config import BRAIN_REGIONS, EEG_DATA_DIR
+	from encoding_config import (
+		BRAIN_REGIONS,
+		EEG_DATA_DIR,
+		align_eeg_times_to_tensor,
+		load_npy_dict,
+	)
 
+	# Same order as before, which existing checkpoints and the closed-loop code use.
 	selected_channels = BRAIN_REGIONS['occipital_parietal']
 	### Load the EEG training data ###
 	data_dir = os.path.join(EEG_DATA_DIR, 'sub-'+format(args.sub,'02'))
-	# training_file = 'preprocessed_eeg_training.npy'
-	training_file = 'preprocessed_eeg_test.npy'
-	data = np.load(os.path.join(data_dir, training_file), allow_pickle=True)
+	training_file = 'preprocessed_eeg_training.npy'
+	test_file = 'preprocessed_eeg_test.npy'
+	training_path = os.path.realpath(os.path.join(data_dir, training_file))
+	test_path = os.path.realpath(os.path.join(data_dir, test_file))
+	if training_path == test_path:
+		raise RuntimeError('Training and test EEG paths resolve to the same file')
+	data = load_npy_dict(training_path)
 	y_train = data['preprocessed_eeg_data']
-	print(y_train.shape)
-	ch_names = data['ch_names']
-	times = data['times']
+	if y_train.shape != (16540, 4, 63, 250):
+		raise ValueError(f'Unexpected training EEG shape: {y_train.shape}')
+	ch_names = list(data['ch_names'])
 	selected_indices = [ch_names.index(ch) for ch in selected_channels if ch in ch_names]
+	if len(selected_indices) != 17:
+		raise ValueError(f'Expected 17 posterior channels, found {len(selected_indices)}')
 	y_train = data['preprocessed_eeg_data'][:, :, selected_indices, :]
 	print(f"train: {y_train.shape}")
+	times = align_eeg_times_to_tensor(data['times'], y_train.shape[-1])
 
 	# Average across repetitions
 	y_train = np.mean(y_train, 1)
@@ -122,9 +135,14 @@ def load_eeg_data(args, idx_val):
 	y_val = torch.tensor(np.float32(y_val))
 
 	### Load the EEG test data ###
-	test_file = 'preprocessed_eeg_test.npy'
-	data = np.load(os.path.join(data_dir, test_file), allow_pickle=True)
+	data = load_npy_dict(test_path)
+	if data['preprocessed_eeg_data'].shape != (200, 80, 63, 250):
+		raise ValueError(
+			f"Unexpected test EEG shape: {data['preprocessed_eeg_data'].shape}")
 	y_test = data['preprocessed_eeg_data'][:, :, selected_indices, :]
+	test_times = align_eeg_times_to_tensor(data['times'], y_test.shape[-1])
+	if not np.array_equal(times, test_times):
+		raise ValueError('Training and test EEG time axes differ after alignment')
 	print(f"Test EEG channel data shape: {y_test.shape}")
 	# Average across repetitions
 	y_test = np.mean(y_test, 1)

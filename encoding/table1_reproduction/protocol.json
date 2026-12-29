@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "models": [
+    "alexnet",
+    "resnet50",
+    "cornet_s",
+    "moco",
+    "vit_b_32",
+    "openclip_vit_b_32",
+    "dino_vit_b_16",
+    "dino2_vit_b_14",
+    "synclr_vit_b_16"
+  ],
+  "main_candidate": {
+    "gifford_official_pca": ["alexnet", "resnet50", "cornet_s", "moco"],
+    "local_reextraction": [
+      "vit_b_32",
+      "openclip_vit_b_32",
+      "dino_vit_b_16",
+      "dino2_vit_b_14",
+      "synclr_vit_b_16"
+    ]
+  },
+  "consistency_audit": {
+    "local_reextraction": [
+      "alexnet",
+      "resnet50",
+      "cornet_s",
+      "moco",
+      "vit_b_32",
+      "openclip_vit_b_32",
+      "dino_vit_b_16",
+      "dino2_vit_b_14",
+      "synclr_vit_b_16"
+    ]
+  },
+  "features": {
+    "layers": "all",
+    "standard_scaler": true,
+    "kernel_pca": {"kernel": "poly", "degree": 4, "saved_components": 3000},
+    "ols_components": 1000,
+    "transformer_layers": [3, 6, 9, 11],
+    "synclr_pooling": "token_mean"
+  },
+  "eeg": {
+    "training_conditions": 16540,
+    "training_repetitions": 4,
+    "training_repetition_reduction": "mean",
+    "test_conditions": 200,
+    "test_repetitions": 80,
+    "channels": 17,
+    "full_timepoints": 250
+  },
+  "evaluation": {
+    "seed_reset_per_subject": 20200220,
+    "splits": 100,
+    "split_repetitions": [40, 40],
+    "corrected_window_ms_inclusive": [60, 500],
+    "corrected_indices_inclusive": [15, 125],
+    "legacy_audit_window_ms_inclusive": [256, 704],
+    "legacy_audit_indices_inclusive": [64, 176]
+  }
+}

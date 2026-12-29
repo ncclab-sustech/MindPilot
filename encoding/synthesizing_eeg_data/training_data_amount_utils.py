@@ -10,6 +10,8 @@ from sklearn.utils import resample
 from encoding_config import (
 	BRAIN_REGIONS,
 	EEG_DATA_DIR,
+	align_eeg_times_to_tensor,
+	load_npy_dict,
 	resolve_brain_region_channels,
 	time_window_indices_from_times,
 )
@@ -70,19 +72,21 @@ def _selected_channel_indices(ch_names, brain_regions):
 def load_eeg_data(args, cond_idx, rep_idx):
 	"""Load EEG data for selected image conditions, repetitions, channels, and time window."""
 	data_dir = os.path.join(EEG_DATA_DIR, f'sub-{args.sub:02d}')
-	train_data = np.load(
-		os.path.join(data_dir, 'preprocessed_eeg_training.npy'),
-		allow_pickle=True,
-	)
-	test_data = np.load(
-		os.path.join(data_dir, 'preprocessed_eeg_test.npy'),
-		allow_pickle=True,
-	)
+	train_data = load_npy_dict(
+		os.path.join(data_dir, 'preprocessed_eeg_training.npy'))
+	test_data = load_npy_dict(
+		os.path.join(data_dir, 'preprocessed_eeg_test.npy'))
 
 	ch_names = list(train_data['ch_names'])
 	channel_idx, _selected_channels = _selected_channel_indices(ch_names, args.brain_regions)
+	train_times = align_eeg_times_to_tensor(
+		train_data['times'], train_data['preprocessed_eeg_data'].shape[-1])
+	test_times = align_eeg_times_to_tensor(
+		test_data['times'], test_data['preprocessed_eeg_data'].shape[-1])
+	if not np.array_equal(train_times, test_times):
+		raise ValueError('Training and test EEG axes differ after independent alignment')
 	time_idx, times_ms = time_window_indices_from_times(
-		train_data['times'],
+		train_times,
 		args.time_start_ms,
 		args.time_end_ms,
 	)

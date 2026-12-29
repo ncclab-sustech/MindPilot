@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "python": "3.10",
+  "packages": {
+    "torch": "2.3.0a0+6ddf5cf85e.nv24.04",
+    "torchvision": "0.18.0a0",
+    "transformers": "4.40.0",
+    "open-clip-torch": "2.24.0",
+    "timm": "0.9.16",
+    "scikit-learn": "1.2.0",
+    "scipy": "1.12.0",
+    "numpy": "1.24.4"
+  },
+  "source_checkouts": {
+    "CORnet": {
+      "repository": "https://github.com/dicarlolab/CORnet.git",
+      "commit": "d0cc17d4b34ad44dedb01683b70eafd15515adad"
+    }
+  },
+  "accelerator_observation": {
+    "cuda_available": false,
+    "note": "Checkpoint smoke tests and the recorded local extraction run used CPU because CUDA initialization returned error 304."
+  }
+}

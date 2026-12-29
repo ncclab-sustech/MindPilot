@@ -12,8 +12,15 @@ The output layout remains compatible with ``feature_maps_pca.py``:
 """
 
 import argparse
+import hashlib
+import json
 import os
 from pathlib import Path
+import sys
+
+LOCAL_DEPS = Path(__file__).resolve().parents[2] / ".table1-deps"
+if LOCAL_DEPS.is_dir():
+    sys.path.insert(0, str(LOCAL_DEPS))
 
 import numpy as np
 import torch
@@ -33,7 +40,7 @@ from paths import (
     OPENCLIP_VITB32_WEIGHT,
     PROJECT_DIR,
     RESNET50_WEIGHT,
-    VIT_B_16_HF_DIR,
+    SYNCLR_VITB16_WEIGHT,
     VIT_B_32_HF_DIR,
     str2bool,
 )
@@ -259,25 +266,43 @@ def build_vit_b_32(pretrained):
 
 
 def build_synclr_vit_b_16(pretrained):
-    from transformers import ViTConfig, ViTImageProcessor, ViTModel
+    import timm
 
+    model = timm.create_model("vit_base_patch16_224", pretrained=False, num_classes=0)
     if pretrained:
-        model = ViTModel.from_pretrained(VIT_B_16_HF_DIR, local_files_only=True)
-        image_processor = ViTImageProcessor.from_pretrained(VIT_B_16_HF_DIR, local_files_only=True)
-    else:
-        config = ViTConfig()
-        config.patch_size = 16
-        model = ViTModel(config)
-        image_processor = ViTImageProcessor()
+        checkpoint = _torch_load(
+            SYNCLR_VITB16_WEIGHT, map_location="cpu", weights_only=False)
+        state_dict = checkpoint
+        for container_key in ("model", "state_dict", "teacher", "student"):
+            if isinstance(state_dict, dict) and container_key in state_dict:
+                state_dict = state_dict[container_key]
+                break
+        if not isinstance(state_dict, dict):
+            raise TypeError("Official SynCLR checkpoint does not contain a state dictionary")
+        cleaned = {}
+        for key, value in state_dict.items():
+            normalized = key
+            for prefix in ("module.visual.", "module.", "visual.", "backbone.", "encoder."):
+                if normalized.startswith(prefix):
+                    normalized = normalized[len(prefix):]
+                    break
+            cleaned[normalized] = value
+        incompatible = model.load_state_dict(cleaned, strict=False)
+        unexpected = [key for key in incompatible.unexpected_keys if not key.startswith("head")]
+        missing = [key for key in incompatible.missing_keys if not key.startswith("head")]
+        if missing or unexpected:
+            raise RuntimeError(
+                f"SynCLR checkpoint identity mismatch; missing={missing}, "
+                f"unexpected={unexpected}")
 
     def postprocess(name, feat):
-        if name != "pooler" and feat.dim() == 3:
+        if feat.dim() == 3:
             return feat.mean(dim=1)
         return feat
 
-    layers = ["encoder.layer.3", "encoder.layer.6", "encoder.layer.9", "encoder.layer.11", "pooler"]
+    layers = ["blocks.3", "blocks.6", "blocks.9", "blocks.11"]
     extractor = HookedFeatures(model, layers, postprocess=postprocess)
-    return extractor, lambda image: image_processor(image, return_tensors="pt")["pixel_values"]
+    return extractor, lambda image: dino_preprocess()(image).unsqueeze(0)
 
 
 def build_openclip_vit_b_32(pretrained):
@@ -289,7 +314,8 @@ def build_openclip_vit_b_32(pretrained):
         original_torch_load = torch.load
 
         def trusted_torch_load(*load_args, **load_kwargs):
-            load_kwargs.setdefault("weights_only", False)
+            # The official file is a TorchScript archive, and open_clip itself may pass weights_only=True
+            load_kwargs["weights_only"] = False
             return original_torch_load(*load_args, **load_kwargs)
 
         torch.load = trusted_torch_load
@@ -308,8 +334,11 @@ def build_openclip_vit_b_32(pretrained):
 
 
 def build_dino_vit_b_16(pretrained, dino_repo):
-    source = "local" if os.path.isdir(dino_repo) else "github"
-    model = torch.hub.load(dino_repo, "dino_vitb16", source=source, pretrained=False)
+    import timm
+
+    # timm's ViT implementation is state-dict compatible with the official
+    # DINO backbone and removes a runtime torch.hub/network dependency.
+    model = timm.create_model("vit_base_patch16_224", pretrained=False, num_classes=0)
     if pretrained:
         model.load_state_dict(_torch_load(DINO_VITB16_WEIGHT, map_location="cpu", weights_only=True), strict=True)
     layers = ["blocks.3", "blocks.6", "blocks.9", "blocks.11"]
@@ -317,10 +346,24 @@ def build_dino_vit_b_16(pretrained, dino_repo):
 
 
 def build_dino2_vit_b_14(pretrained, dinov2_repo):
-    source = "local" if os.path.isdir(dinov2_repo) else "github"
-    model = torch.hub.load(dinov2_repo, "dinov2_vitb14", source=source, pretrained=False)
+    import timm
+
+    # The official checkpoint stores 518px positional embeddings.  Dynamic
+    # image size reproduces the upstream interpolation for our fixed 224px
+    # extraction protocol instead of pretending the checkpoint is 224px.
+    model = timm.create_model(
+        "vit_base_patch14_dinov2",
+        pretrained=False,
+        num_classes=0,
+        dynamic_img_size=True,
+    )
     if pretrained:
-        model.load_state_dict(_torch_load(DINOV2_VITB14_WEIGHT, map_location="cpu", weights_only=True), strict=True)
+        incompatible = model.load_state_dict(
+            _torch_load(DINOV2_VITB14_WEIGHT, map_location="cpu", weights_only=True),
+            strict=False,
+        )
+        if incompatible.missing_keys or incompatible.unexpected_keys != ["mask_token"]:
+            raise RuntimeError(f"DINOv2 checkpoint identity mismatch: {incompatible}")
     layers = ["blocks.3", "blocks.6", "blocks.9", "blocks.11"]
     return HookedFeatures(model, layers), lambda image: dino_preprocess()(image).unsqueeze(0)
 
@@ -360,6 +403,28 @@ def iter_images(split_dir):
         yield folder.name, images
 
 
+def _sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(8 * 1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def checkpoint_path(dnn):
+    return {
+        "alexnet": ALEXNET_WEIGHT,
+        "resnet50": RESNET50_WEIGHT,
+        "cornet_s": CORNET_S_WEIGHT,
+        "moco": MOCO_WEIGHT,
+        "vit_b_32": os.path.join(VIT_B_32_HF_DIR, "model.safetensors"),
+        "openclip_vit_b_32": OPENCLIP_VITB32_WEIGHT,
+        "dino_vit_b_16": DINO_VITB16_WEIGHT,
+        "dino2_vit_b_14": DINOV2_VITB14_WEIGHT,
+        "synclr_vit_b_16": SYNCLR_VITB16_WEIGHT,
+    }[dnn]
+
+
 def extract_split(args, model, preprocess, device, split):
     split_dir = Path(args.image_set_dir) / split
     if not split_dir.is_dir():
@@ -371,9 +436,53 @@ def extract_split(args, model, preprocess, device, split):
     )
     save_dir.mkdir(parents=True, exist_ok=True)
 
-    for partition, image_list in iter_images(split_dir):
-        print(f"Processing partition: {partition}")
-        for index, image_path in enumerate(tqdm(image_list, desc=f"Extracting {args.dnn} features for {partition}")):
+    ordered_paths = []
+    partitions = list(iter_images(split_dir))
+    for _partition, image_list in partitions:
+        ordered_paths.extend(str(path.relative_to(split_dir)) for path in image_list)
+    expected = {"training_images": 16540, "test_images": 200}.get(split)
+    if expected is not None and len(ordered_paths) != expected:
+        raise ValueError(
+            f"Expected {expected} {split}, found {len(ordered_paths)} under {split_dir}")
+    order_sha = hashlib.sha256("\n".join(ordered_paths).encode("utf-8")).hexdigest()
+    checkpoint = checkpoint_path(args.dnn)
+    if args.pretrained and not os.path.isfile(checkpoint):
+        raise FileNotFoundError(f"Checkpoint not found: {checkpoint}")
+    order_manifest = {
+        "dnn": args.dnn,
+        "split": split,
+        "n_images": len(ordered_paths),
+        "image_order_sha256": order_sha,
+        "checkpoint": os.path.realpath(checkpoint) if args.pretrained else None,
+        "checkpoint_sha256": _sha256_file(checkpoint) if args.pretrained else None,
+        "layers": list(model.feat_list),
+        "paths": ordered_paths,
+    }
+    with (save_dir / "image_order_manifest.json").open("w") as handle:
+        json.dump(order_manifest, handle, indent=2)
+
+    for partition, image_list in partitions:
+        if not args.quiet:
+            print(f"Processing partition: {partition}")
+        progress = tqdm(
+            image_list,
+            desc=f"Extracting {args.dnn} features for {partition}",
+            disable=args.quiet,
+        )
+        for index, image_path in enumerate(progress):
+            file_name = f"{partition}_{index + 1:07d}"
+            output_path = save_dir / f"{file_name}.npy"
+            if args.resume and output_path.is_file():
+                try:
+                    existing = np.load(output_path, allow_pickle=True).item()
+                    if (
+                        list(existing) == list(model.feat_list)
+                        and all(value.size and np.isfinite(value).all()
+                                for value in existing.values())
+                    ):
+                        continue
+                except (OSError, ValueError, AttributeError):
+                    pass
             img = Image.open(image_path).convert("RGB")
             input_img = preprocess(img).to(device)
             with torch.no_grad():
@@ -382,8 +491,10 @@ def extract_split(args, model, preprocess, device, split):
                 layer_name: feat.detach().cpu().numpy()
                 for layer_name, feat in zip(model.feat_list, outputs)
             }
-            file_name = f"{partition}_{index + 1:07d}"
-            np.save(save_dir / file_name, feats)
+            temporary = save_dir / f".{file_name}.npy.part"
+            with temporary.open("wb") as handle:
+                np.save(handle, feats)
+            os.replace(temporary, output_path)
 
 
 def parse_args(argv=None):
@@ -395,8 +506,10 @@ def parse_args(argv=None):
     parser.add_argument("--image_set_dir", default=IMAGE_SET_DIR, type=str)
     parser.add_argument("--partitions", nargs="+", default=["test_images", "training_images"])
     parser.add_argument("--device", default=None, type=str)
-    parser.add_argument("--seed", default=42, type=int)
-    parser.add_argument("--deterministic", default=False, type=str2bool)
+    parser.add_argument("--seed", default=20200220, type=int)
+    parser.add_argument("--deterministic", default=True, type=str2bool)
+    parser.add_argument("--resume", default=True, type=str2bool)
+    parser.add_argument("--quiet", action="store_true")
     parser.add_argument(
         "--dino_repo",
         default=os.environ.get("DINO_REPO", "facebookresearch/dino:main"),

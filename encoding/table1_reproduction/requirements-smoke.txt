@@ -1,0 +1,8 @@
+transformers==4.40.0
+open_clip_torch==2.24.0
+timm==0.9.16
+huggingface_hub==0.22.2
+tokenizers==0.19.1
+safetensors==0.4.3
+ftfy==6.2.0
+sentencepiece==0.2.0

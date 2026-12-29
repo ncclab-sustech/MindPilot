@@ -20,8 +20,8 @@ from encoding_config import (  # noqa: E402
 	PRETRAIN_WEIGHTS_DIR,
 	PROJECT_DIR,
 	RESNET50_WEIGHT,
+	SYNCLR_VITB16_WEIGHT,
 	str2bool,
-	VIT_B_16_HF_DIR,
 	VIT_B_32_HF_DIR,
 )
 

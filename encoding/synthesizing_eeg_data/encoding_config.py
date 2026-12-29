@@ -34,13 +34,18 @@ RESNET50_WEIGHT = os.path.join(PRETRAIN_WEIGHTS_DIR, 'resnet50-0676ba61.pth')
 DINO_VITB16_WEIGHT = os.path.join(PRETRAIN_WEIGHTS_DIR, 'dino_vitbase16_pretrain.pth')
 DINOV2_VITB14_WEIGHT = os.path.join(PRETRAIN_WEIGHTS_DIR, 'dinov2_vitb14_pretrain.pth')
 OPENCLIP_VITB32_WEIGHT = os.path.join(PRETRAIN_WEIGHTS_DIR, 'openclip_vit_b_32_openai.pt')
+SYNCLR_VITB16_WEIGHT = os.path.join(PRETRAIN_WEIGHTS_DIR, 'synclr_vit_b_16.pth')
 VIT_B_32_HF_DIR = os.path.join(
 	PRETRAIN_WEIGHTS_DIR, 'huggingface', 'google-vit-base-patch32-224-in21k')
-VIT_B_16_HF_DIR = os.path.join(
-	PRETRAIN_WEIGHTS_DIR, 'huggingface', 'google-vit-base-patch16-224-in21k')
 
-# Fallback only for legacy EEG files that do not store a valid ``times`` vector.
-EEG_EPOCH_END_MS = 1000.0
+# Public THINGS-EEG2 files contain a 300-point metadata axis (-200--996 ms)
+# next to a 250-point EEG tensor (0--996 ms).  The only permitted length
+# repair is removal of the confirmed 50-sample negative-time metadata prefix.
+EEG_METADATA_SAMPLES = 300
+EEG_TENSOR_SAMPLES = 250
+EEG_NEGATIVE_PREFIX_SAMPLES = 50
+EEG_SAMPLE_INTERVAL_SECONDS = 0.004
+EEG_EPOCH_END_MS = 996.0
 
 # Brain region channel groups (10-20 system, THINGS-EEG 63-channel montage)
 BRAIN_REGIONS = {
@@ -49,6 +54,12 @@ BRAIN_REGIONS = {
 	'occipital_parietal': [
 		'O1', 'Oz', 'O2', 'PO7', 'PO3', 'POz', 'PO4', 'PO8',
 		'P7', 'P5', 'P3', 'P1', 'Pz', 'P2', 'P4', 'P6', 'P8',
+	],
+	# Same 17 channels in anatomical order, used only by table1_reproduction/.
+	# ``occipital_parietal`` stays the order of the encoders and their checkpoints.
+	'posterior_canonical': [
+		'P7', 'P5', 'P3', 'P1', 'Pz', 'P2', 'P4', 'P6', 'P8',
+		'PO7', 'PO3', 'POz', 'PO4', 'PO8', 'O1', 'Oz', 'O2',
 	],
 	'central': ['C5', 'C3', 'C1', 'Cz', 'C2', 'C4', 'C6'],
 	'frontal': ['Fp1', 'Fp2', 'AF7', 'AF3', 'AFz', 'AF4', 'AF8',
@@ -80,17 +91,49 @@ def load_npy_dict(path):
 	return data
 
 
-def normalize_eeg_times_seconds(times, n_timepoints=None):
-	"""Return a 1D EEG time axis in seconds from saved preprocessing metadata."""
+def align_eeg_times_to_tensor(times, n_timepoints):
+	"""Return the saved time axis aligned to an EEG tensor.
+
+	The released data have exactly one documented metadata/tensor mismatch:
+	300 metadata samples from -200 to 996 ms accompany 250 tensor samples from
+	0 to 996 ms.  We validate that layout before dropping the 50 negative-time
+	samples.  Any other mismatch is an error rather than an implicit crop.
+	"""
 	times = np.asarray(times, dtype=float).reshape(-1)
-	if n_timepoints is not None and len(times) != int(n_timepoints):
-		raise ValueError(
-			f'EEG times length {len(times)} does not match data timepoints {n_timepoints}')
 	if len(times) == 0:
 		raise ValueError('EEG times vector is empty')
-	# Preprocessing stores seconds. If a future file stores milliseconds, normalize.
 	if np.nanmax(np.abs(times)) > 10:
 		times = times / 1000.0
+
+	n_timepoints = int(n_timepoints)
+	if len(times) == n_timepoints:
+		return times
+	if len(times) != EEG_METADATA_SAMPLES or n_timepoints != EEG_TENSOR_SAMPLES:
+		raise ValueError(
+			f'Unsupported EEG time/data length mismatch: metadata={len(times)}, '
+			f'tensor={n_timepoints}; only 300->250 alignment is permitted')
+
+	diffs = np.diff(times)
+	if not np.allclose(diffs, EEG_SAMPLE_INTERVAL_SECONDS, atol=1e-9, rtol=0):
+		raise ValueError('The 300-point EEG metadata axis is not uniformly sampled at 250 Hz')
+	prefix = times[:EEG_NEGATIVE_PREFIX_SAMPLES]
+	aligned = times[EEG_NEGATIVE_PREFIX_SAMPLES:]
+	if not np.all(prefix < 0) or not np.isclose(aligned[0], 0.0, atol=1e-9):
+		raise ValueError('The expected 50-sample negative-time metadata prefix was not found')
+	if not np.isclose(aligned[-1], 0.996, atol=1e-9):
+		raise ValueError('The aligned public EEG time axis must end at 996 ms')
+	return aligned
+
+
+def normalize_eeg_times_seconds(times, n_timepoints=None):
+	"""Normalize an EEG time axis to seconds and optionally align it to data."""
+	times = np.asarray(times, dtype=float).reshape(-1)
+	if len(times) == 0:
+		raise ValueError('EEG times vector is empty')
+	if np.nanmax(np.abs(times)) > 10:
+		times = times / 1000.0
+	if n_timepoints is not None:
+		return align_eeg_times_to_tensor(times, n_timepoints)
 	return times
 
 
@@ -98,6 +141,8 @@ def eeg_times_seconds(n_timepoints):
 	"""Fallback per-sample times in seconds for legacy files without times metadata."""
 	if n_timepoints < 1:
 		raise ValueError('n_timepoints must be >= 1')
+	if int(n_timepoints) == EEG_TENSOR_SAMPLES:
+		return np.arange(EEG_TENSOR_SAMPLES) * EEG_SAMPLE_INTERVAL_SECONDS
 	return np.linspace(0.0, EEG_EPOCH_END_MS / 1000.0, int(n_timepoints))
 
 

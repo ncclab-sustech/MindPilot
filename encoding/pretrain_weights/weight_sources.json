@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "models": [
+    {
+      "name": "alexnet",
+      "architecture": "AlexNet",
+      "version": "torchvision ImageNet-1K alexnet-owt-7be5be79",
+      "source_repository": "https://github.com/pytorch/vision",
+      "files": [
+        {
+          "relative_path": "alexnet-owt-7be5be79.pth",
+          "url": "https://download.pytorch.org/models/alexnet-owt-7be5be79.pth",
+          "size_bytes": 244408911,
+          "sha256": "7be5be791159472b1fbf3c69796f7cb30dca7ad8466c2df70058c37116cdee02"
+        }
+      ]
+    },
+    {
+      "name": "resnet50",
+      "architecture": "ResNet-50",
+      "version": "torchvision ImageNet-1K ResNet50_Weights.IMAGENET1K_V1",
+      "source_repository": "https://github.com/pytorch/vision",
+      "files": [
+        {
+          "relative_path": "resnet50-0676ba61.pth",
+          "url": "https://download.pytorch.org/models/resnet50-0676ba61.pth",
+          "size_bytes": 102530333,
+          "sha256": "0676ba61b6795bbe1773cffd859882e5e297624d384b6993f7c9e683e722fb8a"
+        }
+      ]
+    },
+    {
+      "name": "cornet_s",
+      "architecture": "CORnet-S",
+      "version": "official cornet_s-1d3f7974",
+      "source_repository": "https://github.com/dicarlolab/CORnet",
+      "files": [
+        {
+          "relative_path": "cornet_s-1d3f7974.pth",
+          "url": "https://s3.amazonaws.com/cornet-models/cornet_s-1d3f7974.pth",
+          "size_bytes": 427540696,
+          "sha256": "1d3f7974a188f2c83c38a754af599133b21535421c96a542861c144f66e7e8b3"
+        }
+      ]
+    },
+    {
+      "name": "moco",
+      "architecture": "MoCo v1 ResNet-50",
+      "version": "official 200-epoch MoCo v1 checkpoint",
+      "source_repository": "https://github.com/facebookresearch/moco",
+      "files": [
+        {
+          "relative_path": "moco_v1_200ep_pretrain.pth.tar",
+          "url": "https://dl.fbaipublicfiles.com/moco/moco_checkpoints/moco_v1_200ep/moco_v1_200ep_pretrain.pth.tar",
+          "size_bytes": 95347404,
+          "sha256": "6a123a752e5ab418158f52c19781003a5cf71e2502d362f8962c6cf7ff1fc473"
+        }
+      ]
+    },
+    {
+      "name": "vit_b_32",
+      "architecture": "ViT-B/32",
+      "version": "google/vit-base-patch32-224-in21k",
+      "source_repository": "https://huggingface.co/google/vit-base-patch32-224-in21k",
+      "files": [
+        {
+          "relative_path": "huggingface/google-vit-base-patch32-224-in21k/config.json",
+          "url": "https://huggingface.co/google/vit-base-patch32-224-in21k/resolve/main/config.json?download=true",
+          "size_bytes": 502,
+          "sha256": "62101f81166bbbd06fddcf9fecef1ddb14e63cb408cd18757b33880777676077"
+        },
+        {
+          "relative_path": "huggingface/google-vit-base-patch32-224-in21k/preprocessor_config.json",
+          "url": "https://huggingface.co/google/vit-base-patch32-224-in21k/resolve/main/preprocessor_config.json?download=true",
+          "size_bytes": 160,
+          "sha256": "90d1ae427c27d2b9dcb01f6a62ba96aa67aac2de1697c59cd212055b5035c4a2"
+        },
+        {
+          "relative_path": "huggingface/google-vit-base-patch32-224-in21k/model.safetensors",
+          "url": "https://huggingface.co/google/vit-base-patch32-224-in21k/resolve/main/model.safetensors?download=true",
+          "size_bytes": 352205741,
+          "sha256": "82d6433fcb417924480236806bd22e3bc9b21f578df839cae78d79e24db61c1d"
+        }
+      ]
+    },
+    {
+      "name": "openclip_vit_b_32",
+      "architecture": "OpenCLIP ViT-B/32",
+      "version": "OpenAI ViT-B/32 40d365715913c9da",
+      "source_repository": "https://github.com/mlfoundations/open_clip",
+      "files": [
+        {
+          "relative_path": "openclip_vit_b_32_openai.pt",
+          "url": "https://openaipublic.azureedge.net/clip/models/40d365715913c9da98579312b702a82c18be219cc2a73407c4526f58eba950af/ViT-B-32.pt",
+          "size_bytes": 353976522,
+          "sha256": "40d365715913c9da98579312b702a82c18be219cc2a73407c4526f58eba950af"
+        }
+      ]
+    },
+    {
+      "name": "dino_vit_b_16",
+      "architecture": "DINO ViT-B/16",
+      "version": "official DINO backbone-only ViT-B/16",
+      "source_repository": "https://github.com/facebookresearch/dino",
+      "files": [
+        {
+          "relative_path": "dino_vitbase16_pretrain.pth",
+          "url": "https://dl.fbaipublicfiles.com/dino/dino_vitbase16_pretrain/dino_vitbase16_pretrain.pth",
+          "size_bytes": 343242485,
+          "sha256": "bf34ad0f424b9029b593e8dc3ed553bf26e88bcba0d32bf3e62a6209cb64c85e"
+        }
+      ]
+    },
+    {
+      "name": "dino2_vit_b_14",
+      "architecture": "DINOv2 ViT-B/14",
+      "version": "official DINOv2 ViT-B/14 distilled backbone",
+      "source_repository": "https://github.com/facebookresearch/dinov2",
+      "files": [
+        {
+          "relative_path": "dinov2_vitb14_pretrain.pth",
+          "url": "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_pretrain.pth",
+          "size_bytes": 346378731,
+          "sha256": "0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73"
+        }
+      ]
+    },
+    {
+      "name": "synclr_vit_b_16",
+      "architecture": "SynCLR ViT-B/16",
+      "version": "official google-research/syn-rep-learn ViT-B/16",
+      "source_repository": "https://github.com/google-research/syn-rep-learn/tree/main/SynCLR",
+      "files": [
+        {
+          "relative_path": "synclr_vit_b_16.pth",
+          "url": "https://www.dropbox.com/scl/fi/ogktmm26yojhlgsbwqqti/synclr_vit_b_16.pth?rlkey=2bn6j4upcrqy93d5b9fgrrj02&dl=1",
+          "size_bytes": 343845717,
+          "sha256": "07d14769ab83cf7053d4897627293edcd1c462e13247aa00fd368731f9cfcae1"
+        }
+      ]
+    }
+  ]
+}

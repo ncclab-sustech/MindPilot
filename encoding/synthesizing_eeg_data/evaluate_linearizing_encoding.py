@@ -50,7 +50,7 @@ def align_synthetic_to_bio(synthetic_data, synthetic_times, time_start_ms, time_
 	}
 
 
-def compute_correlation_analysis(y_test_pred, y_test, times_ms, n_iter=10, seed=20200220):
+def compute_correlation_analysis(y_test_pred, y_test, times_ms, n_iter=100, seed=20200220):
 	"""Split-half correlation with low/up noise ceiling (matches eeg_encoding correlation.py).
 
 	Main result: synthetic vs Half 1 average (across 200 test conditions).
@@ -216,7 +216,8 @@ def main():
 	parser.add_argument('--time_mode', default='all', choices=['all', 'single'])
 	parser.add_argument('--time_point_ms', default=120, type=float)
 	parser.add_argument('--project_dir', default=PROJECT_DIR, type=str)
-	parser.add_argument('--n_iter', default=10, type=int)
+	parser.add_argument('--n_iter', default=100, type=int)
+	parser.add_argument('--seed', default=20200220, type=int)
 	parser.add_argument('--eval_time_start_ms', default=60, type=float,
 		help='Start of analysis window on the saved EEG time axis (default: 60)')
 	parser.add_argument('--eval_time_end_ms', default=500, type=float,
@@ -251,7 +252,7 @@ def main():
 
 	(layer_summary, noise_ceiling_low, noise_ceiling_up,
 	 corr_ts, noise_ts_low, noise_ts_up) = compute_correlation_analysis(
-		y_pred, y_bio, times_ms, args.n_iter)
+		y_pred, y_bio, times_ms, args.n_iter, args.seed)
 	results, csv_path = save_evaluation_results(
 		args, layer_summary, noise_ceiling_low, noise_ceiling_up,
 		corr_ts, noise_ts_low, noise_ts_up,

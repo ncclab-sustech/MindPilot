@@ -100,15 +100,17 @@ device = args.device or ('cuda' if torch.cuda.is_available() else 'cpu')
 # image concept, all 10 exemplars are used for validation, resulting in:
 # (100 image conceps × 10 exemplars per concept = 1,000 validation images).
 
-# train_img_concepts = np.arange(1654)
-train_img_concepts = np.arange(200)
-# img_per_concept = 10
-img_per_concept = 1
+train_img_concepts = np.arange(1654)
+img_per_concept = 10
 val_concepts = np.sort(resample(train_img_concepts, replace=False,
 	n_samples=100))
 idx_val = np.zeros((len(train_img_concepts)*img_per_concept), dtype=bool)
 for i in val_concepts:
 	idx_val[i*img_per_concept:i*img_per_concept+img_per_concept] = True
+if idx_val.shape != (16540,) or int(idx_val.sum()) != 1000:
+	raise AssertionError(
+		f'Expected a 16,540-image split with 1,000 validation images, got '
+		f'{idx_val.shape} and {int(idx_val.sum())}')
 
 # Load the images
 X_train, X_val, X_test = load_images(args, idx_val)
@@ -119,6 +121,14 @@ y_train, y_val, y_test, ch_names, times = load_eeg_data(args, idx_val)
 print(len(X_train), len(y_train))
 print(len(X_val), len(y_val))
 print(len(X_test), len(y_test))
+if (len(X_train), len(X_val), len(X_test)) != (15540, 1000, 200):
+	raise AssertionError(
+		f'Unexpected image split sizes: '
+		f'{len(X_train)}, {len(X_val)}, {len(X_test)}')
+if (len(y_train), len(y_val), len(y_test)) != (15540, 1000, 200):
+	raise AssertionError(
+		f'Unexpected EEG split sizes: '
+		f'{len(y_train)}, {len(y_val)}, {len(y_test)}')
 
 
 # =============================================================================
