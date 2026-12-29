@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+message: "If MindPilot is useful for your work, please cite the paper."
+title: "MindPilot"
+type: software
+repository-code: "https://github.com/ncclab-sustech/MindPilot"
+authors:
+  - {given-names: Dongyang, family-names: Li}
+  - {given-names: Kunpeng, family-names: Xie}
+  - {given-names: Mingyang, family-names: Wu}
+  - {given-names: Yiwei, family-names: Kong}
+  - {given-names: Jiahua, family-names: Tang}
+  - {given-names: Haoyang, family-names: Qin}
+  - {given-names: Chen, family-names: Wei}
+  - {given-names: Quanying, family-names: Liu}
+preferred-citation:
+  type: conference-paper
+  title: "MindPilot: Closed-loop Visual Stimulation Optimization for Brain Modulation with EEG-guided Diffusion"
+  authors:
+    - {given-names: Dongyang, family-names: Li}
+    - {given-names: Kunpeng, family-names: Xie}
+    - {given-names: Mingyang, family-names: Wu}
+    - {given-names: Yiwei, family-names: Kong}
+    - {given-names: Jiahua, family-names: Tang}
+    - {given-names: Haoyang, family-names: Qin}
+    - {given-names: Chen, family-names: Wei}
+    - {given-names: Quanying, family-names: Liu}
+  collection-title: "The Fourteenth International Conference on Learning Representations"
+  conference:
+    name: "ICLR 2026"
+  year: 2026
+  url: "https://openreview.net/forum?id=7jdmXx869Q"

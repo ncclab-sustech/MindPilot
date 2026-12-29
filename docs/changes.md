@@ -1,0 +1,23 @@
+# Changes from `main`
+
+**Encoding models** ([`encoding/`](../encoding/README.md))
+
+- End-to-end training reads the training recordings of all 16,540 images. On `main`, a debugging setting was left in, which loaded the test recordings of 200 images instead.
+- EEG and time axis are aligned before the 60–500 ms window is taken, and channels are matched by name. On `main`, the 300-point time axis was applied to 250-point recordings, which shifted the window.
+- Correlations are averaged over 100 random splits of the test repetitions instead of 10.
+- New: scripts for Table 1 with fixed weights, noise ceilings and checks ([`encoding/table1_reproduction/`](../encoding/table1_reproduction)).
+
+**Closed loop** ([`experiments/`](../experiments))
+
+- The score table of Algorithms 1 and 2 is implemented in one place, [`value_table.py`](../experiments/value_table.py), and used by interactive search, generation and benchmarks. On `main`, the generation script drew the parents by the rewards of the last round only.
+- Pool retrieval returns the images it selected. On `main`, the generation script did not map the index back after removing used images, and loaded other images.
+- With EEG guidance, pool retrieval starts from the current parents. In the benchmark scripts on `main`, it started from the target image, which the method must not know.
+- Crossover no longer overwrites its parents.
+- Benchmark: BO and CMA-ES search over embeddings of realistic length and use the given seed; DDPO samples with noise, which its gradient needs.
+
+**Setup and real-time experiment**
+
+- [`prepare_assets.py`](../experiments/prepare_assets.py) downloads and prepares all inputs. The packages are listed in [`requirements.txt`](../requirements.txt).
+- Server and client take their settings from the command line, start without errors and also run without EEG hardware.
+
+**New simulations** ([`rerun_v4/`](../rerun_v4/README.md)): encoders trained from scratch, the same number of images for every method, and a second encoder that scores the results independently.
