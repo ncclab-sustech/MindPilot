@@ -660,6 +660,13 @@ def select_from_images_without_eeg(probabilities, similarities, images_list, siz
     chosen_images = [images_list[idx] for idx in chosen_indices.tolist()]
     return chosen_similarities, chosen_images
 
+# Row order of the Neuracle NeuSen W4 recording, without the event row
+NEURACLE_CHANNELS = """Fpz Fp1 Fp2 AF3 AF4 AF7 AF8 Fz F1 F2 F3 F4 F5 F6 F7 F8 FCz FC1 FC2 FC3 FC4 FC5 FC6 FT7 FT8
+Cz C1 C2 C3 C4 C5 C6 T7 T8 CP1 CP2 CP3 CP4 CP5 CP6 TP7 TP8 Pz P3 P4 P5 P6 P7 P8 POz PO3 PO4 PO5 PO6 PO7 PO8 Oz O1 O2
+ECG HEOR HEOL VEOU VEOL""".split()
+# Input channels of ATM-S, with PO5 and PO6 in the places of P1 and P2
+ENCODER_CHANNELS = "O1 Oz O2 PO7 PO3 POz PO4 PO8 P7 P5 P3 PO5 Pz PO6 P4 P6 P8".split()
+
 def convert_eeg(eeg_data, downsample=True):
     """
     Convert raw EEG data (64, 1250) to a specific channel ordering (17, 1250) or downsampled (17, 250).
@@ -675,26 +682,8 @@ def convert_eeg(eeg_data, downsample=True):
     if eeg_data.shape[0] != 64:
         raise ValueError(f"Input EEG data should have 64 channels, but got {eeg_data.shape[0]}")
     
-    # Define required channel indices (0-based)
-    channel_indices = [
-        58,  # O1
-        57,  # Oz
-        59,  # O2
-        55,  # PO7
-        51,  # PO3
-        50,  # POz
-        52,  # PO4
-        56,  # PO8
-        48,  # P7
-        46,  # P5
-        44,  # P3
-        53,  # PO5 (substitute for P1)
-        43,  # Pz
-        54,  # PO6 (substitute for P2)
-        45,  # P4
-        47,  # P6
-        49   # P8
-    ]
+    # Rows are found by name: P1 and P2 are not in the montage and are replaced by PO5 and PO6
+    channel_indices = [NEURACLE_CHANNELS.index(name) for name in ENCODER_CHANNELS]
     
     # Extract required channels
     selected_eeg = eeg_data[channel_indices, :]
