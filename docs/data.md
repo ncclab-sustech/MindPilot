@@ -15,7 +15,7 @@ If you already have the THINGS-EEG2 image set, add `--images /path/to/images_set
 | `test_images/` | 200 test images in one folder |
 | `data/clip_embed/` | Target EEG feature of each test image |
 
-The generation scripts also fetch SDXL, SDXL-Lightning, IP-Adapter and OpenCLIP ViT-H-14 from Hugging Face on their first run (about 20 GB in total).
+The generation scripts also fetch SDXL, SDXL-Lightning, IP-Adapter and OpenCLIP ViT-H-14 from Hugging Face on their first run (about 20 GB in total). `--generator turbo` fetches another 5 GB.
 Set `HF_ENDPOINT` to use a mirror for all of these downloads.
 
 Weights for the other subjects are in the same dataset, 🤗 [LidongYang/Mindpilot](https://huggingface.co/datasets/LidongYang/Mindpilot).

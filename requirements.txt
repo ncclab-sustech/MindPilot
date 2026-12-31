@@ -1,7 +1,8 @@
 # Versions the code was tested with (Python 3.10).
+# torch 2.5.0 fails in SDXL on some RTX 40 cards ("No execution plans support the graph").
 # diffusers must be at least 0.28: older releases lack diffusers.callbacks, which model/extended_diffusers.py imports.
-torch==2.5.0
-torchvision==0.20.0
+torch==2.5.1
+torchvision==0.20.1
 diffusers==0.31.0
 transformers==4.46.3
 accelerate==1.1.1

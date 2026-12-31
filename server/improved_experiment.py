@@ -38,7 +38,15 @@ if __name__ == '__main__':  # parsed before the slow imports and model loading
     parser.add_argument("--port", type=int, default=int(os.environ.get("MINDPILOT_PORT", "45525")))
     parser.add_argument("--feature_type", choices=["clip", "psd"], help="EEG feature to match (default: clip)")
     parser.add_argument("--no_eeg", action="store_true", help="use ratings only, without EEG recording")
+    parser.add_argument("--generator", choices=["lightning", "turbo"],
+                        help="SDXL-Lightning (default, used in the paper) or SDXL-Turbo (faster, 512 x 512)")
+    parser.add_argument("--steps", type=int, choices=[1, 2, 3, 4, 8],
+                        help="denoising steps per image: 8 for lightning, 1 to 4 for turbo (default: 4)")
     args = parser.parse_args()
+    if args.generator:
+        os.environ["MINDPILOT_GENERATOR"] = args.generator
+    if args.steps:
+        os.environ["MINDPILOT_GENERATOR_STEPS"] = str(args.steps)
     if args.feature_type:
         os.environ["MINDPILOT_FEATURE_TYPE"] = args.feature_type
     if args.no_eeg:
@@ -55,7 +63,7 @@ from flask import Flask, jsonify, request
 from flask_socketio import SocketIO, emit
 
 # Local application/library imports
-from model.custom_pipeline_low_level import Generator4Embeds  # Image generation model
+from model.custom_pipeline_low_level import Generator4Embeds, generator_steps  # Image generation model
 from model.ATMS_retrieval import ATMS  # EEG feature extraction model
 from model.utils import encode_image_pool
 from model.modulation_utils import *  # Wildcard import, includes various image processing tools
@@ -107,6 +115,8 @@ dnn = os.environ.get("MINDPILOT_DNN", "alexnet")
 random_seed = int(os.environ.get("MINDPILOT_RANDOM_SEED", "30"))
 random.seed(random_seed)
 is_post = env_bool("MINDPILOT_IS_POST", False)
+generator_name = os.environ.get("MINDPILOT_GENERATOR", "lightning")  # lightning, turbo
+num_steps = generator_steps(generator_name, os.environ.get("MINDPILOT_GENERATOR_STEPS"))  # per image
 
 # Data collection containers
 processed_paths = set()       # Set of already processed image paths
@@ -156,8 +166,9 @@ vlmodel, preprocess_train, feature_extractor = open_clip.create_model_and_transf
 vlmodel.to(device)
 
 # Initialize image generator
-generator = Generator4Embeds(device=device)
+generator = Generator4Embeds(device=device, backbone=generator_name, steps=num_steps)
 pipe = generator.pipe
+print(f"Generator: {generator_name}, {num_steps} steps per image")
 
 if use_eeg:
     # Load different target features and paths based on feature type
@@ -269,7 +280,7 @@ def experiment_2():
     print("#" * 50 + "\n")
     
     # Initialize heuristic generator
-    Generator = HeuristicGenerator(pipe, vlmodel, preprocess_train, device=device)
+    Generator = HeuristicGenerator(pipe, vlmodel, preprocess_train, device=device, num_inference_steps=num_steps)
     
     # Get all images
     test_images = [f for f in os.listdir(image_set_path) if f.endswith('.jpg') or f.endswith('.png')]

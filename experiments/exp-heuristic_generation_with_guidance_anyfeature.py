@@ -10,8 +10,16 @@ if __name__ == '__main__':  # parsed before the slow imports and model loading
     parser.add_argument("--beta", type=float, default=0.1, help="reward-propagation weight, Eq. (2)")
     parser.add_argument("--top_k", type=int, default=4, help="number of best images per round in Eqs. (1) and (2)")
     parser.add_argument("--raw_scores", action="store_true",
-                        help="do not divide the scores by their standard deviation in Eq. (3); not in the paper")
+                        help="omit the division by the standard deviation in Eq. (3), as in version 3 of the paper")
+    parser.add_argument("--generator", choices=["lightning", "turbo"],
+                        help="SDXL-Lightning (default, used in the paper) or SDXL-Turbo (faster, 512 x 512)")
+    parser.add_argument("--steps", type=int, choices=[1, 2, 3, 4, 8],
+                        help="denoising steps per image: 8 for lightning, 1 to 4 for turbo (default: 4)")
     args = parser.parse_args()
+    if args.generator:
+        os.environ["MINDPILOT_GENERATOR"] = args.generator
+    if args.steps:
+        os.environ["MINDPILOT_GENERATOR_STEPS"] = str(args.steps)
 
 proxy = os.environ.get("MINDPILOT_PROXY")
 if proxy:
@@ -37,7 +45,7 @@ if PROJECT_ROOT not in sys.path:
 from torchvision import models
 from model.utils import encode_image_pool, load_model_encoder, generate_eeg, save_eeg_signal
 import matplotlib.pyplot as plt
-from model.custom_pipeline_low_level import Generator4Embeds
+from model.custom_pipeline_low_level import Generator4Embeds, generator_steps
 from IPython.display import display
 import torchvision.transforms as transforms
 from model.ATMS_retrieval import ATMS, get_eeg_features
@@ -63,12 +71,16 @@ if not (os.path.isdir(image_dir) and os.path.isdir(embed_dir)):
 
 model_type = 'ViT-H-14'
 
+generator_name = os.environ.get("MINDPILOT_GENERATOR", "lightning")
+num_steps = generator_steps(generator_name, os.environ.get("MINDPILOT_GENERATOR_STEPS"))
+
 vlmodel, preprocess_train, feature_extractor = open_clip.create_model_and_transforms(
     model_type, pretrained='laion2b_s32b_b79k', precision='fp32', device = device)
 vlmodel.to(device)
 
 
-generator = Generator4Embeds(device=device)
+generator = Generator4Embeds(device=device, backbone=generator_name, steps=num_steps)
+print(f"Generator: {generator_name}, {num_steps} steps per image")
 
 pipe = generator.pipe
 
@@ -263,7 +275,7 @@ def main_loop(target_idx, num_loops=10, alpha=0.1, beta=0.1, top_k=4, standardiz
         return similarity.item(), eeg_feature
 
     class HeuristicGenerator:
-        def __init__(self, pipe, vlmodel, preprocess_train, device="cuda"):
+        def __init__(self, pipe, vlmodel, preprocess_train, device="cuda", num_inference_steps=8):
             self.pipe = pipe
             self.vlmodel = vlmodel
             self.preprocess_train = preprocess_train
@@ -274,7 +286,7 @@ def main_loop(target_idx, num_loops=10, alpha=0.1, beta=0.1, top_k=4, standardiz
             self.alpha = 80
             self.total_steps = 15
             self.max_inner_steps = 10
-            self.num_inference_steps = 8
+            self.num_inference_steps = num_inference_steps
             self.guidance_scale = 0.0
             self.dimension = 1024
             self.self_improvement_ratio = 0.5
@@ -515,7 +527,7 @@ def main_loop(target_idx, num_loops=10, alpha=0.1, beta=0.1, top_k=4, standardiz
     plots_save_folder = f'{new_exp_dir}/plots'
     os.makedirs(plots_save_folder, exist_ok=True)
 
-    Generator = HeuristicGenerator(pipe, vlmodel, preprocess_train, device=device)
+    Generator = HeuristicGenerator(pipe, vlmodel, preprocess_train, device=device, num_inference_steps=num_steps)
 
     def encode_images(images):
         with torch.no_grad():

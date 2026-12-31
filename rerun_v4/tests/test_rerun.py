@@ -384,6 +384,35 @@ class ClosedLoopTest(unittest.TestCase):
         self.assertAlmostEqual(random[9], found[9], places=5)
         self.assertGreater(found[-1], random[-1])
 
+    def test_long_ranking_runs_generate_after_the_same_pool_images(self):
+        config, patch = make_world(self.folder.name, targets=(4,), seeds=(0,))
+        names = ["rank_long", "rank_long_clip", "rank_long_open", "evolution_long"]
+        for name in names:
+            config["conditions"][name]["generated"] = 20
+        config["run_conditions"] = {"synthetic": ["random_pool", "open_long", *names]}
+        toy_low, sizes, fit = np.random.default_rng(1).normal(size=(200, 5)), {}, closed_loop.ScreenGP.fit
+
+        def spy_fit(model, x, rewards):
+            sizes.setdefault(id(model), []).append(len(x))
+            return fit(model, x, rewards)
+
+        with mock.patch.object(closed_loop.Subject, "pool_low", lambda self: toy_low), \
+                mock.patch.object(closed_loop.ScreenGP, "fit", spy_fit):
+            run_world(config, patch)
+        pool = [r["id"] for r in self.read(config, 1, "synthetic", "open_long", 4, 0)["records"][:46]]
+        for name in names:
+            records = self.read(config, 1, "synthetic", name, 4, 0)["records"]
+            self.assertEqual([r["source"] for r in records], ["pool"] * 46 + ["generated"] * 20)
+            self.assertEqual([r["id"] for r in records[:46]], pool)
+            self.assertTrue(all("heldout" in r for r in records))
+        grows, fixed = [46 + 2 * i for i in range(10)], [46] * 10
+        self.assertEqual(sorted(sizes.values()), sorted([grows, grows, grows, fixed]))
+        curve = self.read(config, 1, "synthetic", "random_pool", 4, 0)["best_so_far"]["ss"]
+        self.assertEqual(len(curve), 199)  # every pool image except the target
+        for name in names:  # all curves start from the same 46 images
+            other = self.read(config, 1, "synthetic", name, 4, 0)["best_so_far"]["ss"]
+            np.testing.assert_allclose(curve[:46], other[:46], atol=2e-6)
+
     def test_screen_gp_ignores_offset_and_scale_of_the_rewards(self):
         rng = np.random.default_rng(0)
         x, new, rewards = rng.normal(size=(30, 5)), rng.normal(size=(7, 5)), rng.normal(size=30)
@@ -700,7 +729,8 @@ class ConfigTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             paths = Path(folder) / "paths.json"
             paths.write_text(json.dumps({"output_dir": folder}))
-            modes = {m: common.load_config(m, paths_path=paths) for m in ("smoke", "pilot", "psd_pilot", "main", "eq3", "screen", "warm", "long")}
+            modes = {m: common.load_config(m, paths_path=paths) for m in ("smoke", "pilot", "psd_pilot", "main", "eq3", "screen", "warm", "long", "psd_long", "psd_long_controls",
+                                                                     "turbo")}
         self.assertFalse(set(modes["pilot"]["targets"]) & set(modes["main"]["targets"]))
         self.assertFalse(set(modes["psd_pilot"]["targets"]) & set(modes["main"]["targets"]))
         self.assertEqual(closed_loop.budget(modes["main"]), (64, 18))
@@ -713,6 +743,11 @@ class ConfigTest(unittest.TestCase):
         self.assertLessEqual(used, set(pilot["run_conditions"]["synthetic"]))
         self.assertEqual(common.model_dir(modes["pilot"]), common.model_dir(modes["main"]))
         self.assertNotEqual(common.model_dir(modes["smoke"]), common.model_dir(modes["main"]))
+        self.assertEqual(modes["eq3"]["generator"]["num_inference_steps"], 8)
+        self.assertNotIn("backbone", modes["eq3"]["generator"])  # a new key would invalidate the finished runs
+        turbo, eq3 = ({k: v for k, v in modes[m].items() if k not in ("mode", "generator")} for m in ("turbo", "eq3"))
+        self.assertEqual(turbo, eq3)
+        self.assertNotEqual(*(common.fingerprint(modes[m], "algorithm2_std") for m in ("turbo", "eq3")))
 
 
 class StatisticsTest(unittest.TestCase):

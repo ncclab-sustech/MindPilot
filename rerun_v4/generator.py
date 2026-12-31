@@ -1,4 +1,4 @@
-"""SDXL-Lightning with IP-Adapter, and the pseudo-target guidance of the paper."""
+"""SDXL-Lightning (or SDXL-Turbo) with IP-Adapter, and the pseudo-target guidance of the paper."""
 
 import json
 from pathlib import Path
@@ -8,7 +8,7 @@ import torch
 
 
 class GPSurrogate:
-    """GP mean and its gradient, Eq. (gp_mean) of the paper, in closed form.
+    """GP mean and its gradient in closed form, as in the section on heuristic generation of the paper.
 
     Same constants as model/pseudo_target_model.py (zero prior mean, RBF kernel with lengthscale
     sqrt(1024), outputscale log 2, noise 1e-4), without the gpytorch dependency.
@@ -52,13 +52,17 @@ class GPSurrogate:
         return (gradient / self.settings["lengthscale"] ** 2).to(x.dtype)
 
 
+SAMPLE_SIZE = {"lightning": 128, "turbo": 64}  # of the latents; images are 8 times larger
+
+
 class SDXLGenerator:
     """Images from CLIP embeddings. clip must provide images(list of PIL images) -> embeddings."""
 
     def __init__(self, config, clip, device, pipe=None, prompt=None):
         self.settings, self.clip, self.device = config["generator"], clip, device
         if pipe is None:
-            pipe, prompt = load_pipeline(config["paths"], self.settings["ip_adapter_scale"], device)
+            pipe, prompt = load_pipeline(config["paths"], self.settings["ip_adapter_scale"], device,
+                                         backbone=self.settings.get("backbone", "lightning"))
         self.pipe, self.prompt = pipe, prompt
         self.pipe.set_progress_bar_config(disable=True)
         self.dtype = pipe.unet.dtype
@@ -77,7 +81,7 @@ class SDXLGenerator:
         return self.pipe.image_processor.postprocess(pixels.float())[0]
 
     def generate(self, start, surrogate, seed):
-        """Generate from start; with a surrogate, first refine it as in Eq. (pseudo_target).
+        """Generate from start; with a surrogate, first refine it by gradient steps on the GP mean.
 
         Each refinement step embeds the current image (z_K) and takes one gradient step on the GP
         mean. The intermediate images are never shown to the simulated brain, so they do not count
@@ -96,15 +100,17 @@ class SDXLGenerator:
         return self.sample(embed, noise)
 
 
-def load_pipeline(paths, ip_adapter_scale, device, dtype=torch.bfloat16):
+def load_pipeline(paths, ip_adapter_scale, device, dtype=torch.bfloat16, backbone="lightning"):
     """All weights come from local files. Returns the pipeline and the embedding of the empty prompt."""
     from diffusers import AutoencoderKL, DDIMScheduler, UNet2DConditionModel
     from extended_diffusers import ExtendedStableDiffusionXLPipeline
     from safetensors.torch import load_file
 
     base = paths["sdxl_dir"]
-    unet = UNet2DConditionModel.from_config(json.loads((Path(base) / "unet/config.json").read_text())).to(dtype)
-    unet.load_state_dict(load_file(paths["lightning_unet"]))
+    settings = json.loads((Path(base) / "unet/config.json").read_text())
+    settings["sample_size"] = SAMPLE_SIZE[backbone]
+    unet = UNet2DConditionModel.from_config(settings).to(dtype)
+    unet.load_state_dict(load_file(paths[f"{backbone}_unet"]))
     if paths.get("vae_dir"):
         vae = AutoencoderKL.from_pretrained(paths["vae_dir"], torch_dtype=dtype)
     else:  # the original SDXL VAE is only stable in float32

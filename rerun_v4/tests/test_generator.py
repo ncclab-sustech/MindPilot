@@ -4,6 +4,7 @@ import importlib.util
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import numpy as np
@@ -82,6 +83,27 @@ class GeneratorTest(unittest.TestCase):
         surrogate = GPSurrogate(GP, center=True).fit(torch.randn(12, 1024), np.linspace(0.6, 0.9, 12))
         guided = pixels(a, surrogate)
         self.assertGreater(np.abs(base - guided).max(), 0, "guidance does not change the image")
+
+    def test_sampler_is_the_one_of_sdxl_turbo(self):
+        """DDIM with eta 1 and trailing steps takes the same steps as the Euler ancestral sampler of SDXL-Turbo."""
+        from diffusers import DDIMScheduler, EulerAncestralDiscreteScheduler
+        betas = dict(beta_start=0.00085, beta_end=0.012, beta_schedule="scaled_linear", timestep_spacing="trailing",
+                     steps_offset=1)
+        ddim = DDIMScheduler(clip_sample=False, set_alpha_to_one=False, **betas)
+        euler = EulerAncestralDiscreteScheduler(**betas)
+        rng = torch.Generator().manual_seed(0)
+        noise = torch.randn(5, 1, 4, 8, 8, generator=rng, dtype=torch.float64)
+        predicted = torch.randn(4, 1, 4, 8, 8, generator=rng, dtype=torch.float64)
+        ddim.set_timesteps(4)
+        euler.set_timesteps(4)
+        np.testing.assert_allclose(ddim.timesteps, euler.timesteps)
+        x, y = noise[0], noise[0] * (euler.sigmas[0] ** 2 + 1) ** 0.5
+        for i, t in enumerate(ddim.timesteps[:-1]):  # the last step of DDIM keeps a trace of noise
+            x = ddim.step(predicted[i], t, x, eta=1.0, variance_noise=noise[i + 1]).prev_sample
+            with unittest.mock.patch("diffusers.schedulers.scheduling_euler_ancestral_discrete.randn_tensor",
+                                     return_value=noise[i + 1]):
+                y = euler.step(predicted[i], euler.timesteps[i], y).prev_sample
+            np.testing.assert_allclose(x, y / (euler.sigmas[i + 1] ** 2 + 1) ** 0.5, atol=1e-3)
 
 
 if __name__ == "__main__":

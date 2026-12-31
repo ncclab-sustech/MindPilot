@@ -60,6 +60,13 @@
     "screen_pool_low": {"kind": "screen", "reward": "eeg", "space": "low", "candidates": 0},
     "screen_clip": {"kind": "screen", "reward": "eeg", "space": "clip", "candidates": 4},
     "screen_low": {"kind": "screen", "reward": "eeg", "space": "low", "candidates": 4},
+    "rank_long": {"kind": "screen", "reward": "eeg", "space": "low", "candidates": 4, "generated": 600},
+    "rank_long_clip": {"kind": "screen", "reward": "eeg", "space": "clip", "candidates": 4, "generated": 600},
+    "rank_long_open": {
+      "kind": "screen", "reward": "eeg", "space": "low", "candidates": 4, "generated": 600, "feedback": false
+    },
+    "evolution_long": {"kind": "screen", "reward": "eeg", "space": "low", "candidates": 1, "generated": 600},
+    "random_pool": {"kind": "random", "generated": 153, "shared": 46},
     "evolution_zscore": {"kind": "loop", "reward": "eeg", "guidance": false, "selection": "zscore"},
     "value_search": {"kind": "search", "value_table": {"alpha": 0.1, "beta": 0.05, "selection": "zscore"}},
     "value_evolution": {
@@ -133,6 +140,12 @@
       "seeds": [0, 1, 2],
       "run_conditions": {"synthetic": ["algorithm2_std"]}
     },
+    "turbo": {
+      "targets": [30, 69, 75, 90, 133, 152, 153, 174, 181, 199],
+      "seeds": [0, 1, 2],
+      "generator": {"backbone": "turbo", "num_inference_steps": 4},
+      "run_conditions": {"synthetic": ["algorithm2_std"]}
+    },
     "screen": {
       "targets": [30, 69, 75, 90, 133, 152, 153, 174, 181, 199],
       "seeds": [0, 1, 2],
@@ -150,6 +163,16 @@
       "targets": [30, 69, 75, 90, 133, 152, 153, 174, 181, 199],
       "seeds": [0],
       "run_conditions": {"synthetic": ["random_long", "open_long", "update_long", "loop_long"]}
+    },
+    "psd_long": {
+      "targets": [30, 69, 75, 90, 133, 152, 153, 174, 181, 199],
+      "seeds": [0],
+      "run_conditions": {"logpsd": ["rank_long", "evolution_long", "random_pool"]}
+    },
+    "psd_long_controls": {
+      "targets": [30, 69, 75, 90, 133, 152, 153, 174, 181, 199],
+      "seeds": [0],
+      "run_conditions": {"logpsd": ["rank_long_clip", "rank_long_open"]}
     },
     "smoke": {
       "subjects": [1],

@@ -26,8 +26,9 @@ def check(config):
     """Report every missing file or package at once, before any GPU time is spent."""
     paths = config["paths"]
     problems = [f"package {name} is not installed" for name in PACKAGES if importlib.util.find_spec(name) is None]
+    unet = config["generator"].get("backbone", "lightning") + "_unet"
     files = {"images": paths["images"], "openclip_weight": paths["openclip_weight"],
-             "lightning_unet": paths["lightning_unet"], "ip_adapter": paths["ip_adapter"]}
+             unet: paths.get(unet), "ip_adapter": paths["ip_adapter"]}
     files.update({f"torchvision_weights.{name}": paths["torchvision_weights"].get(name, "")
                   for name in map(common.backbone, config["encoders"].values())})
     for part in ("unet/config.json", "scheduler/scheduler_config.json", "tokenizer/vocab.json",
@@ -56,7 +57,8 @@ def check(config):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("stage", choices=STAGES)
-    parser.add_argument("--mode", choices=("smoke", "pilot", "psd_pilot", "main", "eq3", "screen", "warm", "long"), required=True)
+    parser.add_argument("--mode", choices=("smoke", "pilot", "psd_pilot", "main", "eq3", "screen", "warm", "long",
+                                           "psd_long", "psd_long_controls", "turbo"), required=True)
     parser.add_argument("--shard", default="0/1", help="i/n: do part i of n parts")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--config")

@@ -1,3 +1,5 @@
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+
 from diffusers.pipelines.stable_diffusion_xl.pipeline_stable_diffusion_xl import *
 import PIL
 
@@ -567,9 +569,45 @@ def encode_image(image, image_encoder, feature_extractor, num_images_per_prompt=
 
     return image_embeds
 
-class Generator4Embeds:
+# Few-step versions of SDXL. Only the UNet differs: VAE, text encoders, IP-Adapter and sampler are the same.
+# The paper uses SDXL-Lightning.
+GENERATOR_STEPS = {
+    "lightning": (8,),         # ByteDance/SDXL-Lightning, 8-step weights, 1024 x 1024
+    "turbo": (4, 3, 2, 1),     # stabilityai/sdxl-turbo, 512 x 512
+}
 
-    def __init__(self, num_inference_steps=1, device='cuda', img2img_strength=1, low_level_image=None, low_level_latent = None) -> None:
+
+def generator_steps(backbone="lightning", steps=None):
+    """Denoising steps per image: the first entry of GENERATOR_STEPS unless given."""
+    if backbone not in GENERATOR_STEPS:
+        raise ValueError(f"Unknown generator {backbone!r}, choose from {', '.join(GENERATOR_STEPS)}")
+    allowed = GENERATOR_STEPS[backbone]
+    steps = int(steps or allowed[0])
+    if steps not in allowed:
+        raise ValueError(f"{backbone} supports {min(allowed)}" + (f" to {max(allowed)}" if len(allowed) > 1 else "")
+                         + f" steps, not {steps}")
+    return steps
+
+
+def load_unet(backbone="lightning", dtype=torch.bfloat16):
+    from diffusers import UNet2DConditionModel
+    options = dict(subfolder="unet", torch_dtype=dtype, use_safetensors=True, variant="fp16")
+    if backbone == "turbo":
+        return UNet2DConditionModel.from_pretrained("stabilityai/sdxl-turbo", **options)
+    from huggingface_hub import hf_hub_download
+    from safetensors.torch import load_file
+    unet = UNet2DConditionModel.from_pretrained("stabilityai/stable-diffusion-xl-base-1.0", **options)
+    unet.load_state_dict(load_file(hf_hub_download("ByteDance/SDXL-Lightning", "sdxl_lightning_8step_unet.safetensors")))
+    return unet
+
+
+class Generator4Embeds:
+    """The image generator. backbone is "lightning" or "turbo"; steps is the number of steps to pass to pipe."""
+
+    def __init__(self, num_inference_steps=1, device='cuda', img2img_strength=1, low_level_image=None, low_level_latent = None,
+                 backbone="lightning", steps=None) -> None:
+        self.steps = generator_steps(backbone, steps)
+        self.backbone = backbone
         self.num_inference_steps = num_inference_steps
         self.dtype = torch.bfloat16
         self.device = device
@@ -577,13 +615,9 @@ class Generator4Embeds:
         self.low_level_image = low_level_image
         self.low_level_latent = low_level_latent
         from model.extended_diffusers import ExtendedStableDiffusionXLPipeline
-        from safetensors.torch import load_file
-        from diffusers import AutoencoderKL, DDIMScheduler, UNet2DConditionModel
-        from huggingface_hub import hf_hub_download
-        # model_id = "stabilityai/sdxl-turbo"
+        from diffusers import AutoencoderKL, DDIMScheduler
         model_id = "stabilityai/stable-diffusion-xl-base-1.0"
-        unet = UNet2DConditionModel.from_pretrained(model_id, subfolder="unet", torch_dtype=torch.bfloat16, use_safetensors=True, variant="fp16")
-        unet.load_state_dict(load_file(hf_hub_download("ByteDance/SDXL-Lightning", "sdxl_lightning_8step_unet.safetensors")))
+        unet = load_unet(backbone)
         vae = AutoencoderKL.from_pretrained("madebyollin/sdxl-vae-fp16-fix", torch_dtype=torch.bfloat16)
         scheduler = DDIMScheduler.from_pretrained(model_id, subfolder="scheduler",timestep_spacing="trailing")        
         pipe = ExtendedStableDiffusionXLPipeline.from_pretrained(model_id, unet=unet, vae=vae, scheduler=scheduler, torch_dtype=torch.bfloat16, use_safetensors=True, variant="fp16")

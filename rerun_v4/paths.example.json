@@ -10,6 +10,7 @@
   },
   "sdxl_dir": "/path/to/stable-diffusion-xl-base-1.0",
   "lightning_unet": "/path/to/sdxl_lightning_8step_unet.safetensors",
+  "turbo_unet": "/path/to/sdxl-turbo/unet/diffusion_pytorch_model.fp16.safetensors",
   "vae_dir": "/path/to/sdxl-vae-fp16-fix",
   "ip_adapter": "/path/to/IP-Adapter/sdxl_models/ip-adapter_sdxl_vit-h.safetensors"
 }

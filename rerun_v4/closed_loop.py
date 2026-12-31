@@ -13,9 +13,9 @@ value_evolution, mindpilot_value
                Algorithm 2 without and with GP guidance: the value table picks the pool images and the
                parents of the crossover, instead of the nearest neighbours and the last round
 algorithm2, algorithm2_std
-               Algorithm 2 as written in the paper, Eqs. (1)-(3) of experiments/value_table.py: the scores pick the
-               parents among all images seen so far, new pool images are neighbours of the parents. '_std' divides
-               the scores by their standard deviation before the softmax of Eq. (3)
+               Algorithm 2 with the score table of experiments/value_table.py: the scores pick the parents among
+               all images seen so far, new pool images are neighbours of the parents. 'algorithm2' omits the division
+               by the standard deviation in Eq. (3), '_std' includes it
 screen_clip, screen_low
                the GP ranks candidate images (all unseen pool images, and 8 generated ones) and only the best are
                evaluated; no gradient guidance. Input of the GP: CLIP embeddings or low-level image statistics
@@ -26,6 +26,11 @@ warm_update    the same images as offline, but the GP is fitted again after ever
 warm_loop      as warm_update, and every batch starts from images drawn from the score table instead of from noise
 open_long, update_long, loop_long, random_long
                offline, warm_update, warm_loop and random_search with 100 instead of 18 images after the first 46
+rank_long, rank_long_clip
+               screen_low and screen_clip over many rounds: 46 random pool images, then 2 images per round, all generated
+rank_long_open the same without feedback: the GP and the parents of the crossover stay those of the 46 pool images
+evolution_long as rank_long without the GP: both crossovers of a round are evaluated, none is ranked
+random_pool    random_search until the pool is used up, after the same 46 pool images as the long runs
 target_image   mindpilot with the target image itself as the reward (oracle reference)
 """
 
@@ -266,6 +271,9 @@ def run_lookup(config, condition, task, first, rng):
     total, _ = budget(config, condition)
     rounds = config["loop"]["rounds"]
     free = np.setdiff1d(np.arange(N_TEST), [task.target, *first])
+    if "shared" in condition:  # the pool images that run_screened evaluates before its first generated image
+        first = [*first, *rng.choice(free, condition["shared"] - len(first), replace=False)]
+        free = np.setdiff1d(free, first)
     curves = []
     for _ in range(config["loop"]["random_continuations"]):
         history = History(task, "eeg")
@@ -330,6 +338,7 @@ def run_guided(config, condition, task, first, rng, generator, clip, noise_seed,
         return history
 
     if "paper_table" in condition:
+        # The table has a row for the target image too. It is never drawn and only enters the sum in Eq. (2)
         table = PaperTable(task.brain.pool_clip, **condition["paper_table"])
         seen, used = [int(i) for i in first], {task.target, *(int(i) for i in first)}  # seen: order of the history
         table.update(seen, history.rewards())
@@ -431,17 +440,26 @@ def run_screened(config, condition, task, first, rng, generator, clip, noise_see
 
     Per round: the pool images with the highest predicted scores, and the best of 2 x candidates images generated
     from crossovers of the four best images so far. Rejected candidates are never shown to the simulated brain.
-    With candidates = 0 all images come from the pool.
+    With candidates = 0 all images come from the pool. Conditions with "generated" first evaluate the 46 pool images of
+    the other long runs and then generated images only. "feedback": false keeps the GP and the parents of these 46.
     """
     loop, candidates, space = config["loop"], condition["candidates"], condition["space"]
     history, unused = History(task, condition["reward"]), np.setdiff1d(np.arange(N_TEST), [task.target, *first])
     pool_inputs = np.array(task.brain.pool_clip) if space == "clip" else task.brain.pool_low()
     model, inputs = ScreenGP(config, space, pool_inputs), [pool_inputs[i] for i in first]
     history.add_pool(1, first)
-    n_pool = loop["parents"] + (0 if candidates else 2)
-    for round_no in range(2, loop["rounds"] + 1):
-        rewards = history.rewards()
-        model.fit(np.stack(inputs), rewards)
+    n_pool, last_round, known = loop["parents"] + (0 if candidates else 2), loop["rounds"], None
+    if "generated" in condition:
+        total, n_generated = budget(config, condition)
+        more = rng.choice(unused, total - n_generated - len(first), replace=False)
+        history.add_pool(1, more)
+        inputs += [pool_inputs[i] for i in more]
+        n_pool, last_round = 0, 1 + n_generated // 2
+        if not condition.get("feedback", True):
+            known = len(inputs)
+    for round_no in range(2, last_round + 1):
+        rewards = history.rewards()[:known]
+        model.fit(np.stack(inputs[:known]), rewards)
         chosen = unused[np.argsort(-model.predict(pool_inputs[unused]))[:n_pool]]
         if candidates:
             parents = np.stack(history.embeds)[np.argsort(-rewards)[:loop["parents"]]]
@@ -457,9 +475,10 @@ def run_screened(config, condition, task, first, rng, generator, clip, noise_see
                 save_image(images[i], len(history.images) + int(np.flatnonzero(best == i)[0]))
             history.add_generated(round_no, [images[i] for i in best], embeds[best])
             inputs += [x[i] for i in best]
-        history.add_pool(round_no, chosen)
-        inputs += [pool_inputs[i] for i in chosen]
-        unused = np.setdiff1d(unused, chosen)
+        if n_pool:
+            history.add_pool(round_no, chosen)
+            inputs += [pool_inputs[i] for i in chosen]
+            unused = np.setdiff1d(unused, chosen)
     return history
 
 

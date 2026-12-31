@@ -88,6 +88,7 @@ bash rerun_v4/run_all.sh main
 | `pilot`, `psd_pilot` | Subject 1, 10 targets, 3 seeds | Choices made before the main experiment, on other targets |
 | `main` | 10 subjects, 10 targets, 3 seeds | Main comparison |
 | `eq3` | As `main` | `algorithm2_std` |
+| `turbo` | As `eq3` | SDXL-Turbo with 4 steps instead of SDXL-Lightning. Set `turbo_unet` in `paths.json` |
 | `screen` | As `main`, targets `psd` and `logpsd` | Ranking instead of gradients |
 | `warm` | As `main` | `warm_update` and `warm_loop` |
 | `long` | 10 subjects, 10 targets, 1 seed | Open and closed loop over 100 generated images |

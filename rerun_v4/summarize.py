@@ -23,7 +23,10 @@ LABELS = {"random_search": "Random search", "evolution": "No pseudo-model", "min
           "value_evolution_poolref": "Value table, no GP", "mindpilot_value_poolref": "Value table + centered GP",
           "screen_pool_clip": "GP ranks pool images", "screen_pool_low": "GP ranks pool images (low-level)",
           "screen_clip": "GP ranks pool and generated images",
-          "screen_low": "GP ranks pool and generated images (low-level)"}
+          "screen_low": "GP ranks pool and generated images (low-level)",
+          "rank_long": "Closed-loop ranking (low-level)", "rank_long_clip": "Closed-loop ranking (CLIP)",
+          "rank_long_open": "Open-loop ranking (low-level)", "evolution_long": "No surrogate",
+          "random_pool": "Random search, whole pool"}
 STYLE = {"random_search": ("#666666", "--"), "evolution": ("#f47230", "-"), "mindpilot": ("#4a3aa7", "-"),
          "algorithm2": ("#257de0", "-"), "algorithm2_std": ("#00a3a3", "-"),
          "algorithm2_zreward": ("#4a3aa7", "-"),
@@ -34,7 +37,8 @@ STYLE = {"random_search": ("#666666", "--"), "evolution": ("#f47230", "-"), "min
          "value_evolution": ("#c2369a", ":"), "mindpilot_value": ("#4a3aa7", ":"),
          "value_evolution_poolref": ("#c2369a", "-"), "mindpilot_value_poolref": ("#4a3aa7", "-"),
          "screen_pool_clip": ("#00a3a3", "-."), "screen_pool_low": ("#f47230", "-."), "screen_clip": ("#00a3a3", "-"),
-         "screen_low": ("#f47230", "-")}
+         "screen_low": ("#f47230", "-"), "rank_long": ("#f0807f", "-"), "rank_long_clip": ("#ff69b4", "-"),
+         "rank_long_open": ("#5d7500", "-"), "evolution_long": ("#8fa8d6", "-"), "random_pool": ("#005b90", "-")}
 
 
 # --------------------------------------------------------------------------- statistics

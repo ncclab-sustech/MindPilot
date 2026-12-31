@@ -701,7 +701,7 @@ def convert_eeg(eeg_data, downsample=True):
     return selected_eeg
 
 class HeuristicGenerator:
-    def __init__(self, pipe, vlmodel, preprocess_train, device="cuda"):
+    def __init__(self, pipe, vlmodel, preprocess_train, device="cuda", num_inference_steps=8):
         self.pipe = pipe
         self.vlmodel = vlmodel
         self.preprocess_train = preprocess_train
@@ -712,7 +712,7 @@ class HeuristicGenerator:
         self.alpha = 80
         self.total_steps = 15
         self.max_inner_steps = 10
-        self.num_inference_steps = 8
+        self.num_inference_steps = num_inference_steps
         self.guidance_scale = 0.0
         self.dimension = 1024
         self.self_improvement_ratio = 0.5
@@ -847,7 +847,7 @@ class HeuristicGenerator:
             # print(f"image_features {image_features.shape}")
             # print(f"image_features {len(image_features)}")
 
-            pseudo_target = self.pseudo_target_model.estimate_pseudo_target(image_features, step_size=step_size) #batchsize, hidden_dim
+            pseudo_target, _ = self.pseudo_target_model.estimate_pseudo_target(image_features, step_size=step_size) #batchsize, hidden_dim
             
             # Save images periodically
             if step % self.save_per == 0:
