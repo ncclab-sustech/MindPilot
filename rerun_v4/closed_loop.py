@@ -491,11 +491,19 @@ def best_so_far(history):
 
 # --------------------------------------------------------------------------- jobs
 
+def subject_targets(config, subject):
+    """All targets, or 'targets_per_subject' of them, spread so that every target is used equally often."""
+    targets, count = config["targets"], config.get("targets_per_subject")
+    if count is None:
+        return targets
+    return [target for i, target in enumerate(targets) if (subject + 3 * i) % len(targets) < count]
+
+
 def list_jobs(config):
     jobs = []
     for subject in config["subjects"]:
         for source, names in config["run_conditions"].items():
-            jobs += [(subject, source, name, target, seed) for target in config["targets"]
+            jobs += [(subject, source, name, target, seed) for target in subject_targets(config, subject)
                      for seed in config["seeds"] for name in names]
     return jobs
 

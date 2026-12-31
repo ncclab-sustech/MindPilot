@@ -339,6 +339,7 @@ def experiment_2():
             # sample_image_paths = [...]
             
             all_viewed_image_paths.extend(sample_image_paths)  # Update viewed image paths
+            processed_paths.update(sample_image_paths)  # Pool retrieval must not show them again
             
             # Load images and prepare for processing
             pil_images = []

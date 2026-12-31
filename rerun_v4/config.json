@@ -137,12 +137,12 @@
     },
     "eq3": {
       "targets": [30, 69, 75, 90, 133, 152, 153, 174, 181, 199],
-      "seeds": [0, 1, 2],
+      "seeds": [0],
       "run_conditions": {"synthetic": ["algorithm2_std"]}
     },
     "turbo": {
       "targets": [30, 69, 75, 90, 133, 152, 153, 174, 181, 199],
-      "seeds": [0, 1, 2],
+      "seeds": [0],
       "generator": {"backbone": "turbo", "num_inference_steps": 4},
       "run_conditions": {"synthetic": ["algorithm2_std"]}
     },
@@ -153,6 +153,11 @@
         "psd": ["random_search", "screen_pool_clip", "screen_pool_low", "screen_clip"],
         "logpsd": ["random_search", "screen_pool_clip", "screen_pool_low", "screen_clip", "evolution"]
       }
+    },
+    "screen_sem": {
+      "targets": [30, 69, 75, 90, 133, 152, 153, 174, 181, 199],
+      "seeds": [0],
+      "run_conditions": {"synthetic": ["screen_pool_clip", "screen_clip"]}
     },
     "warm": {
       "targets": [30, 69, 75, 90, 133, 152, 153, 174, 181, 199],
@@ -166,11 +171,13 @@
     },
     "psd_long": {
       "targets": [30, 69, 75, 90, 133, 152, 153, 174, 181, 199],
+      "targets_per_subject": 3,
       "seeds": [0],
       "run_conditions": {"logpsd": ["rank_long", "evolution_long", "random_pool"]}
     },
     "psd_long_controls": {
       "targets": [30, 69, 75, 90, 133, 152, 153, 174, 181, 199],
+      "targets_per_subject": 3,
       "seeds": [0],
       "run_conditions": {"logpsd": ["rank_long_clip", "rank_long_open"]}
     },

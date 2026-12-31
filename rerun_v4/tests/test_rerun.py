@@ -567,6 +567,32 @@ class ClosedLoopTest(unittest.TestCase):
         self.assertEqual((missing, results["synthetic"]["mindpilot"]["ss"].shape[:2]), (1, (6, 1)))
 
 
+    def test_summary_of_long_runs(self):
+        """Runs of different lengths, and other targets for every subject."""
+        config, patch = make_world(self.folder.name, "psd_long", (1, 2), targets=range(4, 14), seeds=(0,))
+        names = ["rank_long", "evolution_long", "random_pool"]
+        config["run_conditions"] = {"synthetic": names}
+        for name in names[:2]:
+            config["conditions"][name]["generated"] = 160
+        toy_low = np.random.default_rng(1).normal(size=(200, 5))
+        with mock.patch.object(closed_loop.Subject, "pool_low", lambda self: toy_low):
+            run_world(config, patch)
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            summarize.summarize(config)
+        self.assertIn("rank_long - random_pool", printed.getvalue())
+        self.assertGreater((common.run_dir(config) / "summary/closed_loop_synthetic.pdf").stat().st_size, 0)
+        shapes = {n: a["ss"].shape for n, a in summarize.load_results(config)[0]["synthetic"].items()}
+        self.assertEqual(shapes, {"rank_long": (2, 3, 206), "evolution_long": (2, 3, 206), "random_pool": (2, 3, 199)})
+        curves = np.arange(6.0).reshape(1, 2, 3)
+        np.testing.assert_array_equal(summarize.extend(curves, 5)[0], [[0, 1, 2, 2, 2], [3, 4, 5, 5, 5]])
+
+    def test_summary_without_random_search(self):
+        config, patch = make_world(self.folder.name, "eq3", targets=(4, 6), seeds=(0,), rounds=3)
+        run_world(config, patch)
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            summarize.summarize(config)
+        self.assertIn("algorithm2_std", printed.getvalue())
+
     def test_pilot_summary(self):
         config, patch = make_world(self.folder.name, seeds=(0,), rounds=3)
         run_world(config, patch)
@@ -729,8 +755,9 @@ class ConfigTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             paths = Path(folder) / "paths.json"
             paths.write_text(json.dumps({"output_dir": folder}))
-            modes = {m: common.load_config(m, paths_path=paths) for m in ("smoke", "pilot", "psd_pilot", "main", "eq3", "screen", "warm", "long", "psd_long", "psd_long_controls",
-                                                                     "turbo")}
+            modes = {m: common.load_config(m, paths_path=paths) for m in ("smoke", "pilot", "psd_pilot", "main", "eq3", "screen",
+                                                                     "screen_sem", "warm", "long", "psd_long",
+                                                                     "psd_long_controls", "turbo")}
         self.assertFalse(set(modes["pilot"]["targets"]) & set(modes["main"]["targets"]))
         self.assertFalse(set(modes["psd_pilot"]["targets"]) & set(modes["main"]["targets"]))
         self.assertEqual(closed_loop.budget(modes["main"]), (64, 18))
@@ -743,6 +770,10 @@ class ConfigTest(unittest.TestCase):
         self.assertLessEqual(used, set(pilot["run_conditions"]["synthetic"]))
         self.assertEqual(common.model_dir(modes["pilot"]), common.model_dir(modes["main"]))
         self.assertNotEqual(common.model_dir(modes["smoke"]), common.model_dir(modes["main"]))
+        for name in ("psd_long", "psd_long_controls"):
+            chosen = [closed_loop.subject_targets(modes[name], subject) for subject in range(1, 11)]
+            self.assertEqual(chosen[0], [30, 90, 174])  # as in the runs of the paper
+            self.assertEqual(sorted(sum(chosen, [])), sorted(3 * modes[name]["targets"]))
         self.assertEqual(modes["eq3"]["generator"]["num_inference_steps"], 8)
         self.assertNotIn("backbone", modes["eq3"]["generator"])  # a new key would invalidate the finished runs
         turbo, eq3 = ({k: v for k, v in modes[m].items() if k not in ("mode", "generator")} for m in ("turbo", "eq3"))

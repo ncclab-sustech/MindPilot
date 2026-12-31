@@ -47,6 +47,7 @@ These were used to develop and check the method and are not part of the main com
 - `mindpilot_tuned`, `evolution_zscore`: rewards are standardized before parents are drawn. `mindpilot_tuned` also subtracts the mean reward before fitting the GP.
 - `algorithm2_zreward`: `algorithm2` with standardized rewards for the GP, for spectral targets, whose similarities are all close to 1.
 - `screen_clip`, `screen_low`, `screen_pool_clip`, `screen_pool_low`: the GP ranks candidate images instead of giving a gradient, and only the best candidates are evaluated. Its input is the CLIP embedding or five low-level image statistics. `screen_pool_*` generate no images.
+- `rank_long`: `screen_low` over 300 rounds: 46 random pool images, then 600 generated images. `rank_long_clip` uses the CLIP embedding instead, `rank_long_open` fits the GP only once, `evolution_long` has no GP. `random_pool` draws pool images until all 199 are used.
 - `value_search`: Algorithm 1, pool images only.
 - `value_evolution`, `mindpilot_value` and their `*_poolref` versions: an earlier score table, with rewards scaled to [-1, 1] and α = 0.1, β = 0.05, as in the first release of the interactive search notebook. `*_poolref` scales by all pool images seen so far instead of the current round.
 
@@ -87,11 +88,13 @@ bash rerun_v4/run_all.sh main
 | `smoke` | 1 subject, 2 targets, 3 rounds, 1 training epoch | Checks that everything runs. The numbers mean nothing |
 | `pilot`, `psd_pilot` | Subject 1, 10 targets, 3 seeds | Choices made before the main experiment, on other targets |
 | `main` | 10 subjects, 10 targets, 3 seeds | Main comparison |
-| `eq3` | As `main` | `algorithm2_std` |
+| `eq3` | 10 subjects, 10 targets, 1 seed | `algorithm2_std` |
 | `turbo` | As `eq3` | SDXL-Turbo with 4 steps instead of SDXL-Lightning. Set `turbo_unet` in `paths.json` |
 | `screen` | As `main`, targets `psd` and `logpsd` | Ranking instead of gradients |
+| `screen_sem` | 10 subjects, 10 targets, 1 seed | Ranking for semantic targets |
 | `warm` | As `main` | `warm_update` and `warm_loop` |
 | `long` | 10 subjects, 10 targets, 1 seed | Open and closed loop over 100 generated images |
+| `psd_long`, `psd_long_controls` | 10 subjects, 3 of the 10 targets each, 1 seed | Ranking for `logpsd` over 600 generated images |
 
 - Environment variables: `PYTHON` (interpreter), `GPUS` (for example `GPUS="0 3"`, default all), `LOG_DIR`.
 - Run the same command again after an interruption. Finished runs are skipped.
@@ -101,7 +104,7 @@ bash rerun_v4/run_all.sh main
 
 ## Results
 
-In `<output_dir>/<mode>/summary/`:
+In `<output_dir>/<mode>/summary/`. Modes without a random search (`eq3`, `turbo`, `screen_sem`, `warm`, `psd_long_controls`) only give scores; compare them with the runs of `main`, `screen` or `psd_long`.
 
 | File | Content |
 |---|---|

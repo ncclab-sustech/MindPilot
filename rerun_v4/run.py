@@ -57,7 +57,7 @@ def check(config):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("stage", choices=STAGES)
-    parser.add_argument("--mode", choices=("smoke", "pilot", "psd_pilot", "main", "eq3", "screen", "warm", "long",
+    parser.add_argument("--mode", choices=("smoke", "pilot", "psd_pilot", "main", "eq3", "screen", "screen_sem", "warm", "long",
                                            "psd_long", "psd_long_controls", "turbo"), required=True)
     parser.add_argument("--shard", default="0/1", help="i/n: do part i of n parts")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")

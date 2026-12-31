@@ -20,8 +20,8 @@ bash experiments/run_benchmark_total.sh
 | `run_benchmark_heuristic_generation.sh` | The same three methods in a closed loop |
 | `run_benchmark_total.sh` | Offline GP, closed loop, Bayesian optimization and CMA-ES |
 
-The first two scripts give Table A.3. Both use the same 10 targets. The offline run fits the pseudo-model to 200 image-reward pairs (`MINDPILOT_OFFLINE_PAIRS`), or to the whole pool if it is smaller.
-In the closed loop, `MINDPILOT_PARENT_SELECTION` sets how parents are drawn: `value` (default, Algorithm 2), `value_raw` (see `--raw_scores` above) or `round_reward` (rewards of the last round only, as a control without value update).
+The first two scripts give Table A.3. The upcoming version 4 of the paper updates its values with the [linear encoder](data.md) and `MINDPILOT_PARENT_SELECTION=value_raw`; there, the optimizer benchmark below also uses the linear encoder. Both scripts use the same 10 targets. The offline run fits the pseudo-model to 200 image-reward pairs (`MINDPILOT_OFFLINE_PAIRS`), or to the whole pool if it is smaller.
+In the closed loop, `MINDPILOT_PARENT_SELECTION` sets how parents are drawn: `value` (default, Algorithm 2), `value_raw` (without the division in Eq. (3), see `--raw_scores` in [Generation](generation.md)) or `round_reward` (rewards of the last round only, as a control without value update).
 
 Methods, number of targets and sample budget of the last one are set in [`benchmark_config_total.json`](../experiments/benchmark_config_total.json).
 DDPO is off by default; set `"enabled": true` to run it. Together with other methods it needs more than 24 GB of GPU memory, because a second copy of SDXL is loaded. On a 24 GB card, enable DDPO alone.

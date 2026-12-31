@@ -17,6 +17,6 @@ echo "Starting correlation computation from synthetic EEG data..."
 
 "$PYTHON_BIN" compute_correlation_from_synthetic.py \
     --project_dir "$PROJECT_DIR" \
-    --n_iter 10
+    --n_iter 100
 
 echo "Correlation computation completed!"

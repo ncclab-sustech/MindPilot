@@ -6,9 +6,10 @@ import json
 
 import numpy as np
 
-from closed_loop import METRICS, budget, is_done, job_path, list_jobs
+from closed_loop import METRICS, budget, is_done, job_path, list_jobs, subject_targets
 from common import atms_path, encoder_path, rng_for, run_dir
 
+BASELINES = ("random_search", "random_long", "random_pool")
 MIN_SUBJECTS = 6  # with fewer subjects, targets are the unit and the result is exploratory
 LABELS = {"random_search": "Random search", "evolution": "No pseudo-model", "mindpilot": "MindPilot without score table",
           "algorithm2": "MindPilot", "algorithm2_std": "MindPilot, standardized scores",
@@ -31,7 +32,8 @@ STYLE = {"random_search": ("#666666", "--"), "evolution": ("#f47230", "-"), "min
          "algorithm2": ("#257de0", "-"), "algorithm2_std": ("#00a3a3", "-"),
          "algorithm2_zreward": ("#4a3aa7", "-"),
          "offline": ("#00b894", "-."), "warm_update": ("#4a3aa7", "-."), "warm_loop": ("#00a3a3", "-"),
-         "target_image": ("#f2a600", ":"), "mindpilot_late_gp": ("#ee7fac", "-."),
+         "open_long": ("#00b894", "-."), "update_long": ("#4a3aa7", "-"), "loop_long": ("#257de0", "-"),
+         "random_long": ("#666666", "--"), "target_image": ("#f2a600", ":"), "mindpilot_late_gp": ("#ee7fac", "-."),
          "mindpilot_tuned": ("#008a17", "-"), "value_search": ("#00a3a3", "-."),
          "evolution_zscore": ("#f47230", "-"),
          "value_evolution": ("#c2369a", ":"), "mindpilot_value": ("#4a3aa7", ":"),
@@ -75,18 +77,30 @@ def bootstrap_ci(grid, rng, samples=10_000):
 
 # --------------------------------------------------------------------------- results
 
+def baseline(conditions):
+    """The random search among the conditions. Modes without one are compared with the runs of another mode."""
+    return next((name for name in BASELINES if name in conditions), None)
+
+
+def extend(curves, images):
+    """Best-so-far curves over more images: the last score stays."""
+    return curves[..., np.minimum(np.arange(images), curves.shape[-1] - 1)]
+
+
 def load_results(config, allow_missing=False):
     """results[source][condition][metric]: best-so-far scores, (subjects, targets, images); mean over seeds."""
     jobs = list_jobs(config)
     missing = [job for job in jobs if not is_done(config, job)]
     if missing and not allow_missing:
         raise RuntimeError(f"{len(missing)} of {len(jobs)} runs are missing, e.g. {job_path(config, missing[0])}")
-    shape = (len(config["subjects"]), len(config["targets"]), len(config["seeds"]), budget(config)[0])
+    targets = {subject: list(subject_targets(config, subject)) for subject in config["subjects"]}
+    shape = (len(targets), max(map(len, targets.values())), len(config["seeds"]))
     results, rounds, seconds = {}, {}, {}
     for job in jobs:
         subject, source, name, target, seed = job
-        where = (config["subjects"].index(subject), config["targets"].index(target), config["seeds"].index(seed))
-        arrays = results.setdefault(source, {}).setdefault(name, {m: np.full(shape, np.nan) for m in METRICS})
+        where = (config["subjects"].index(subject), targets[subject].index(target), config["seeds"].index(seed))
+        images = budget(config, config["conditions"][name])[0]
+        arrays = results.setdefault(source, {}).setdefault(name, {m: np.full((*shape, images), np.nan) for m in METRICS})
         if job in missing:
             continue
         run = json.loads(job_path(config, job).read_text())
@@ -112,7 +126,8 @@ def compare(config, conditions):
     """Paired comparisons at the full budget. Positive differences favour the first condition."""
     rng, rows = rng_for(config, 9), []
     pairs = [(a, b) for a, b in config["comparisons"] if a in conditions and b in conditions]
-    pairs += [(a, "random_search") for a in conditions if a not in {"random_search", *(p[0] for p in pairs)}]
+    base = baseline(conditions)
+    pairs += [(a, base) for a in conditions if base and a not in {base, *(p[0] for p in pairs)}]
     planned = {tuple(p) for p in config["comparisons"]}
     for metric in METRICS:
         block = []
@@ -177,8 +192,9 @@ def summarize(config, allow_missing=False):
             final.append(row)
         comparisons = compare(config, conditions)
         write_csv(out / f"final_{source}.csv", final)
-        write_csv(out / f"comparisons_{source}.csv", comparisons)
-        plot(config, conditions, out / f"closed_loop_{source}")
+        if baseline(conditions):
+            write_csv(out / f"comparisons_{source}.csv", comparisons)
+            plot(config, conditions, out / f"closed_loop_{source}")
         lines.append(f"\nTarget EEG: {source}")
         for row in final:
             lines.append(f"  {row['condition']:18s} SS {row['ss_mean']:.4f}  held-out {row['heldout_mean']:.4f}  "
@@ -205,21 +221,24 @@ def plot(config, conditions, path):
                          "axes.edgecolor": "#999999", "axes.labelcolor": "#191919", "xtick.color": "#666666",
                          "ytick.color": "#666666", "pdf.fonttype": 42})
     rng, names = rng_for(config, 10), [n for n in config.get("figure", conditions) if n in conditions]
-    others = [n for n in names if n != "random_search"]
-    images = np.arange(1, budget(config)[0] + 1)
+    base_name = baseline(conditions)
+    others = [n for n in names if n != base_name]
     fig, axes = plt.subplots(1, 3, figsize=(7.4, 2.8), gridspec_kw={"width_ratios": [1, 1, 0.8]})
 
     for name in names:
         color, line = STYLE[name]
-        axes[0].plot(images, conditions[name]["ss"].mean((0, 1)), color=color, linestyle=line, linewidth=1.6,
+        curve = conditions[name]["ss"].mean((0, 1))
+        axes[0].plot(np.arange(1, len(curve) + 1), curve, color=color, linestyle=line, linewidth=1.6,
                      label=LABELS[name])
     axes[0].set(title="Best image so far", xlabel="Images evaluated", ylabel="EEG similarity (SS)")
 
-    base = conditions["random_search"]
+    base = conditions[base_name]
     axes[1].axhline(0, color=STYLE["random_search"][0], linestyle="--", linewidth=1.2)
     for name in others:
         color, line = STYLE[name]
-        grid = conditions[name]["ss"] - base["ss"]
+        grid = conditions[name]["ss"]
+        images = np.arange(1, grid.shape[-1] + 1)
+        grid = grid - extend(base["ss"], len(images))
         low, high = bootstrap_ci(grid, rng, 2000)
         axes[1].fill_between(images, low, high, color=color, alpha=0.13, linewidth=0)
         axes[1].plot(images, grid.mean((0, 1)), color=color, linestyle=line, linewidth=1.6)

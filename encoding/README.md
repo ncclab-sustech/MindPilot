@@ -1,9 +1,8 @@
 # Encoding Pipeline
 
-This directory contains the EEG encoding model implementation that was missing
-from the public repository. It intentionally includes source code only. Datasets,
-feature arrays, checkpoints, pretrained weights, logs, and generated results are
-not committed.
+This directory contains the image-to-EEG encoding models. It includes source
+code only. Datasets, feature arrays, checkpoints, pretrained weights, logs, and
+generated results are not committed.
 
 ## Directory Layout
 

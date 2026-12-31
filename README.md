@@ -69,7 +69,7 @@ Closed-loop Visual Stimulation Optimization <br>for Brain Modulation with EEG-gu
 ## 🔧 Changes from `main`
 
 - **Encoding models:** end-to-end training reads the training recordings instead of the test recordings, and the EEG window is cut at the right time points.
-- **Closed loop:** the score table of Algorithms 1 and 2 is implemented once and used everywhere, and pool retrieval returns the images it selected.
+- **Closed loop:** the score table of Algorithms 1 and 2 is implemented once for interactive search, generation and benchmarks, and pool retrieval returns the images it selected.
 - **Setup:** one script prepares all inputs, and server and client also run without EEG hardware.
 
 The full list is in [docs/changes.md](docs/changes.md).

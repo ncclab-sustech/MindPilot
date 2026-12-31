@@ -21,6 +21,7 @@
 - [`prepare_assets.py`](../experiments/prepare_assets.py) downloads and prepares all inputs. The packages are listed in [`requirements.txt`](../requirements.txt).
 - Server and client take their settings from the command line, start without errors and also run without EEG hardware.
 - The real-time server no longer stops with an error when guidance starts, after 50 images.
+- The real-time server does not show the images of the first round again. It still draws the parents by the rewards of the current round, not by the score table.
 - The real-time server picks the 17 encoder channels by name. On `main`, every channel index was one too high, so each input came from the next row of the recording (for example, O2 was read from the ECG row).
 
 **New simulations** ([`rerun_v4/`](../rerun_v4/README.md)): encoders trained from scratch, the same number of images for every method, and a second encoder that scores the results independently.
