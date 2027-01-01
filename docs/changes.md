@@ -13,7 +13,7 @@
 - Pool retrieval returns the images it selected. On `main`, the generation script did not map the index back after removing used images, and loaded other images.
 - With EEG guidance, pool retrieval starts from the current parents. In the benchmark scripts on `main`, it started from the target image, which the method must not know.
 - Crossover no longer overwrites its parents.
-- Generation runs no longer stop early. On `main`, a run stopped when the best reward rose by less than 0.0001, but continued when it did not rise at all.
+- Generation runs, the notebook and the real-time server no longer stop early. On `main`, a run stopped when the best reward rose by less than 0.0001, but continued when it did not rise at all.
 - Benchmark: BO and CMA-ES search over embeddings of realistic length and use the given seed; DDPO samples with noise, which its gradient needs.
 - Benchmark: DPOK and D3PO now run. The penalty of DPOK follows the [authors' code](https://github.com/google-research/google-research/tree/master/dpok); the image pairs and the loss of D3PO follow [its code](https://github.com/yk7333/d3po). Sampling, LoRA and update steps are shared with DDPO.
 - New option: `--generator turbo` generates images with SDXL-Turbo, in the generation script and the real-time server. SDXL-Lightning stays the default ([details](generation.md#image-generator)).

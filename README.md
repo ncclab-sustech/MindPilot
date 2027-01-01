@@ -103,7 +103,7 @@ The generated images and their scores are written to `outputs/iclr2026/<time>/`.
 |:--|:--|:--|
 | **Generation** | Can new images be steered towards a target EEG feature? | [Generation](docs/generation.md#heuristic-generation) |
 | **Interactive search** | Which images in a fixed pool evoke EEG close to the target? | [Search](docs/generation.md#interactive-search) |
-| **Benchmarks** | How does the loop compare with offline guidance, Bayesian optimization, CMA-ES and DDPO? | [Benchmarks](docs/benchmarks.md) |
+| **Benchmarks** | How does the loop compare with offline guidance, Bayesian optimization, CMA-ES, DDPO, DPOK and D3PO? | [Benchmarks](docs/benchmarks.md) |
 | **Encoding models** | How well do vision models predict the EEG of an image? | [Encoding](encoding/README.md) |
 | **Matched budgets** | What changes when every method sees the same number of images? | [Simulations](rerun_v4/README.md) |
 | **Human experiments** | Does the loop run in real time with a participant? | [Server and client](docs/human_experiments.md) |

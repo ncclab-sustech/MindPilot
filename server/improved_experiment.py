@@ -661,15 +661,6 @@ def experiment_2():
                 history_cs.append(max_similarity)
             else:
                 history_cs.append(max_history)
-
-        # Convergence check: terminate early if similarity change between consecutive rounds is very small
-        if len(history_cs) >= 2:
-            if history_cs[-1] != history_cs[-2]:
-                diff = abs(history_cs[-1] - history_cs[-2])
-                print(history_cs[-1], history_cs[-2], diff)
-                if diff <= 1e-4:
-                    print("The difference is within 10e-4, stopping.")
-                    break
     
     viewed_paths_array = np.array(all_viewed_image_paths, dtype=object)
     save_viewed_paths = os.path.join(output_save_path, 'viewed_image_paths.npy')
