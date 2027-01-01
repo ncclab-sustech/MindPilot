@@ -11,7 +11,7 @@ If you already have the THINGS-EEG2 image set, add `--images /path/to/images_set
 | Created | Content |
 |:--------|:--------|
 | `checkpoints/encoding/sub-01/alexnet/model_state_dict.pt` | Image-to-EEG encoder (end-to-end fine-tuned AlexNet) |
-| `checkpoints/eeg_encoder/sub-01/ATM_S_reconstruction_scale_0_1000_40.pth` | ATM-S, EEG to CLIP-space feature |
+| `checkpoints/eeg_encoder/sub-01/ATM_S_reconstruction_scale_0_1000_40.pth` | ATM, EEG to CLIP-space feature |
 | `test_images/` | 200 test images in one folder |
 | `data/clip_embed/` | Target EEG feature of each test image |
 

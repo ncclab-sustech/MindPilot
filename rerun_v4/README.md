@@ -1,6 +1,6 @@
 # Simulations with matched budgets
 
-This folder trains the encoders and ATM-S from scratch and compares search strategies that all evaluate the same number of images. It does not use the released checkpoints.
+This folder trains the encoders and ATM from scratch and compares search strategies that all evaluate the same number of images. It does not use the released checkpoints.
 
 For one subject, target and seed, every condition starts from the same random images. The pool is the 200 THINGS-EEG2 test images without the target, no pool image is evaluated twice, and a generated image counts as one evaluation. A default run evaluates 64 images: 46 from the pool and 18 generated.
 
@@ -55,7 +55,7 @@ These were used to develop and check the method and are not part of the main com
 
 - `synthetic`: the EEG that the search encoder predicts for the target image.
 - `real`: the recorded average response to the target image.
-- `psd`: as `synthetic`, but compared by power spectra (multitaper, 17 channels × 126 frequencies, plain cosine) instead of ATM-S. The power spectra of any two photos already have a similarity of about 0.96–0.99, so look at the ranks as well.
+- `psd`: as `synthetic`, but compared by power spectra (multitaper, 17 channels × 126 frequencies, plain cosine) instead of ATM. The power spectra of any two photos already have a similarity of about 0.96–0.99, so look at the ranks as well.
 - `logpsd`: as `psd`, with log spectra minus their average over the pool.
 
 ## Setup
@@ -112,13 +112,13 @@ In `<output_dir>/<mode>/summary/`. Modes without a random search (`eq3`, `turbo`
 | `closed_loop_*.pdf` | Best score against the number of images |
 | `final_*.csv`, `comparisons_*.csv` | Final scores and paired comparisons |
 | `mean_per_round.csv` | Mean score of all images of a round |
-| `models.csv` | Accuracy of the encoders and of ATM-S |
+| `models.csv` | Accuracy of the encoders and of ATM |
 
 All scores belong to the image with the highest reward so far:
 
 - `ss`: similarity score, (1 + cos) / 2. For `psd` targets, the plain cosine.
 - `rank`: rank of the target among the 200 test images, 1 is best.
-- `heldout`, `heldout_rank`: the same from the ResNet-50 encoder and its own ATM-S. If `ss` rises and `heldout` does not, the search has exploited the search encoder.
+- `heldout`, `heldout_rank`: the same from the ResNet-50 encoder and its own ATM. If `ss` rises and `heldout` does not, the search has exploited the search encoder.
 - `clip`: CLIP similarity to the target image.
 
 ## Other scripts

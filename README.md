@@ -52,7 +52,7 @@ Closed-loop Visual Stimulation Optimization <br>for Brain Modulation with EEG-gu
 </div>
 
 1. **Respond.** An image batch evokes EEG, recorded from a participant or predicted by an encoding model.
-2. **Compare.** An EEG encoder extracts the semantic feature ([ATM-S](https://github.com/dongyangli-del/EEG_Image_decode)) or the power spectrum. The similarity to the target is the reward.
+2. **Compare.** An EEG encoder extracts the semantic feature ([ATM](https://github.com/dongyangli-del/EEG_Image_decode), ShallowNet version) or the power spectrum. The similarity to the target is the reward.
 3. **Guide.** The pseudo-model, a Gaussian process, predicts the reward from the image embedding. Its gradient moves the embedding, and [SDXL-Lightning](https://huggingface.co/ByteDance/SDXL-Lightning) with [IP-Adapter](https://github.com/tencent-ailab/IP-Adapter) turns it into an image.
 4. **Update.** A score table keeps every image tested so far and decides which ones the next round starts from.
 
@@ -64,7 +64,7 @@ Closed-loop Visual Stimulation Optimization <br>for Brain Modulation with EEG-gu
 | Real-time server and client for EEG experiments | [`server/`](server) · [`client/`](client) | ![Released](https://img.shields.io/badge/Released-1a7f37?style=flat-square) |
 | Image-to-EEG encoding models | [`encoding/`](encoding/README.md) | ![Released](https://img.shields.io/badge/Released-1a7f37?style=flat-square) |
 | Simulations with matched budgets | [`rerun_v4/`](rerun_v4/README.md) | ![Released](https://img.shields.io/badge/Released-1a7f37?style=flat-square) |
-| Encoder and ATM-S weights | 🤗 [LidongYang/Mindpilot](https://huggingface.co/datasets/LidongYang/Mindpilot) | ![Released](https://img.shields.io/badge/Released-1a7f37?style=flat-square) |
+| Encoder and ATM weights | 🤗 [LidongYang/Mindpilot](https://huggingface.co/datasets/LidongYang/Mindpilot) | ![Released](https://img.shields.io/badge/Released-1a7f37?style=flat-square) |
 
 ## 🔧 Changes from `main`
 
@@ -164,7 +164,7 @@ If MindPilot is useful for your work, please cite the paper:
 ```
 
 <details>
-<summary>MindPilot builds on the EEG encoder ATM-S from our earlier work</summary>
+<summary>MindPilot builds on the EEG encoder ATM from our earlier work</summary>
 
 ```bibtex
 @article{li2024visual,
