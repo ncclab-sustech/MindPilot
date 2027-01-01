@@ -26,6 +26,7 @@ import interactive_search  # noqa: E402
 import linear_encoder  # noqa: E402
 import summarize  # noqa: E402
 import train  # noqa: E402
+import two_way  # noqa: E402
 from generator import GPSurrogate, SDXLGenerator  # noqa: E402
 
 GP = json.loads((HERE.parent / "config.json").read_text())["gp"]
@@ -393,7 +394,7 @@ class ClosedLoopTest(unittest.TestCase):
         toy_low, sizes, fit = np.random.default_rng(1).normal(size=(200, 5)), {}, closed_loop.ScreenGP.fit
 
         def spy_fit(model, x, rewards):
-            sizes.setdefault(id(model), []).append(len(x))
+            sizes.setdefault(model, []).append(len(x))  # the key keeps the model alive: a freed id would be reused
             return fit(model, x, rewards)
 
         with mock.patch.object(closed_loop.Subject, "pool_low", lambda self: toy_low), \
@@ -796,6 +797,16 @@ class StatisticsTest(unittest.TestCase):
         low, high = summarize.bootstrap_ci(grid, np.random.default_rng(1), 500)
         self.assertEqual(low.shape, (3,))
         self.assertTrue(((low < grid.mean((0, 1))) & (grid.mean((0, 1)) < high)).all())
+
+
+class TwoWayTest(unittest.TestCase):
+    def test_share_of_the_other_photos_that_are_less_similar(self):
+        self.assertEqual(two_way.two_way(np.array([0.1, 0.5, 0.9, 0.2]), 1), 2 / 3)
+
+    def test_inner_product_of_standardized_rows_is_the_correlation(self):
+        embeds = np.random.default_rng(0).normal(size=(4, 16)) + 3
+        rows = two_way.standardize(embeds)
+        np.testing.assert_allclose(rows @ rows.T, np.corrcoef(embeds), atol=1e-12)
 
 
 if __name__ == "__main__":

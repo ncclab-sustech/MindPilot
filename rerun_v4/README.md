@@ -149,7 +149,7 @@ python rerun_v4/estimators.py --out outputs/estimators
 python rerun_v4/estimators.py --summarize --out outputs/estimators
 ```
 
-**Two-way identification.** [`two_way.py`](two_way.py) tests whether the best image of a run is closer to its own target than to another test image, in CLIP space (chance is 0.5).
+**Two-way identification.** [`two_way.py`](two_way.py) tests whether the best image of a run is closer to its own target than to another test image (chance is 0.5). It is the CLIP metric of Table 2 and uses OpenAI CLIP ViT-L/14, not the ViT-H-14 of the image generator. The weights are downloaded on the first run; to use a local file, set `clip_vitl14_weight` in `paths.json`.
 
 ```bash
 python rerun_v4/two_way.py

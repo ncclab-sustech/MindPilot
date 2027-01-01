@@ -4,6 +4,7 @@
   "images": "/path/to/THINGS-EEG2/images_set.zip",
   "things": "/path/to/THINGS/images",
   "openclip_weight": "/path/to/openclip_vith14_laion2b/open_clip_model.safetensors",
+  "clip_vitl14_weight": null,
   "torchvision_weights": {
     "alexnet": "/path/to/alexnet-owt-7be5be79.pth",
     "resnet50": "/path/to/resnet50-0676ba61.pth"

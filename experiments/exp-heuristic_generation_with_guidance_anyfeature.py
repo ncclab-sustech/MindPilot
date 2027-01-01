@@ -609,14 +609,6 @@ def main_loop(target_idx, num_loops=10, alpha=0.1, beta=0.1, top_k=4, standardiz
                 history_cs.append(max_history)
                 history_eeg.append(history_eeg[-1])  # Keep previous EEG data
 
-        if len(history_cs) >= 2:
-            if history_cs[-1] != history_cs[-2]:
-                diff = abs(history_cs[-1] - history_cs[-2])
-                print(history_cs[-1], history_cs[-2], diff)
-                if diff <= 1e-4:
-                    print("The difference is within 10e-4, stopping.")
-                    break
-
     # The result is the evaluated image with the highest reward. The image with the highest score of the value table is
     # kept for comparison: the scores also spread to similar images, so its own reward is often lower
     best_index = value_table.best()[0]

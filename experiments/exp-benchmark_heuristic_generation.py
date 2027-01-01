@@ -822,15 +822,6 @@ def run_single_experiment(method, target_idx, seed, config, vlmodel, preprocess_
             print("Random baseline completed after first round.")
             break
         
-        # Early stopping check
-        if len(history_cs) >= 2:
-            if history_cs[-1] != history_cs[-2]:
-                diff = abs(history_cs[-1] - history_cs[-2])
-                print(f"History: {history_cs[-1]:.4f}, {history_cs[-2]:.4f}, diff={diff:.6f}")
-                if diff <= 1e-4:
-                    print("The difference is within 1e-4, stopping early.")
-                    break
-        
         # Save last round data for final evaluation
         if t == num_loops - 1:  # last round
             final_loop_images = loop_sample_ten.copy()
@@ -919,7 +910,7 @@ def run_single_experiment(method, target_idx, seed, config, vlmodel, preprocess_
             score, _ = reward_function_clip_embed(eeg, eeg_model, target_eeg_feature, sub, device)
             eeg_scores.append(score)
     else:
-        # Random baseline or early stop: need to recompute
+        # Random baseline: need to recompute
         final_eegs = generate_eeg_from_image(encoding_model_path, final_images, device)
         eeg_scores = []
         for final_eeg in final_eegs:
