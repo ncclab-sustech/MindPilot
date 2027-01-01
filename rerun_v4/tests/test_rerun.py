@@ -24,6 +24,7 @@ import closed_loop  # noqa: E402
 import common  # noqa: E402
 import interactive_search  # noqa: E402
 import linear_encoder  # noqa: E402
+import psd_analysis  # noqa: E402
 import summarize  # noqa: E402
 import train  # noqa: E402
 import two_way  # noqa: E402
@@ -749,6 +750,23 @@ class InteractiveSearchTest(unittest.TestCase):
                 ["test_images/00001_cat/cat_03.jpg", "test_images/00002_dog/dog_05.jpg"], Path(folder), np.random.default_rng(0))
         self.assertEqual(np.bincount(category).tolist(), [12, 11])
         self.assertFalse({"cat/cat_03.jpg", "dog/dog_05.jpg"} & set(files))
+
+
+class PsdAnalysisTest(unittest.TestCase):
+    def test_prediction_needs_an_input_that_is_related_to_the_scores(self):
+        rng = np.random.default_rng(0)
+        related, unrelated = rng.normal(size=(2, 200, 2))
+        scores = np.exp(-psd_analysis.squared_distance(related))
+        good, bad = (psd_analysis.prediction(scores, np.exp(-psd_analysis.squared_distance(x)), 0.1)
+                     for x in (related, unrelated))
+        self.assertGreater(good, 0.8)
+        self.assertLess(abs(bad), 0.2)
+
+    def test_agreement_ignores_the_similarity_of_an_image_with_itself(self):
+        a = psd_analysis.cosine(np.random.default_rng(1).normal(size=(200, 5)))
+        b = a.copy()
+        np.fill_diagonal(b, 50)
+        self.assertAlmostEqual(psd_analysis.agreement(a, b), 1)
 
 
 class ConfigTest(unittest.TestCase):

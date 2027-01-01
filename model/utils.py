@@ -5,24 +5,14 @@ import numpy as np
 from PIL import Image
 from torchvision import transforms
 import torch.nn as nn
-# from cornet.cornet_s import CORnet_S
 from torchvision import models
 
 def create_model(device, dnn):
-    if dnn == 'alexnet':
-        model = models.alexnet(pretrained=True)
-        model.classifier[6] = torch.nn.Linear(4096, 4250) 
-    if dnn == 'cornet_s':
-        model = CORnet_S()
-        model.decoder = nn.Sequential(
-            model.decoder.avgpool,
-            model.decoder.flatten,
-            model.decoder.linear,
-            nn.Linear(in_features=1000, out_features=4250), 
-            model.decoder.output 
-        )
-    model = model.to(device)
-    return model
+    if dnn != 'alexnet':
+        raise ValueError(f"Unsupported DNN '{dnn}', use 'alexnet'")
+    model = models.alexnet(pretrained=True)
+    model.classifier[6] = torch.nn.Linear(4096, 4250)
+    return model.to(device)
 
 class LinearizingEncoder(nn.Module):
     """The linearizing AlexNet of Table 1, in the place of the end-to-end encoder.

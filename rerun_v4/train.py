@@ -1,4 +1,4 @@
-"""Stages that build the simulation: image caches, encoders, synthetic EEG, ATM-S, pool features."""
+"""Stages that build the simulation: image caches, encoders, synthetic EEG, ATM, pool features."""
 
 import copy
 
@@ -176,7 +176,7 @@ def encoder_accuracy(config, subject, dnn):
             for name in ("model_performance", "noise_ceiling_low")}
 
 
-# --------------------------------------------------------------------------- ATM-S
+# --------------------------------------------------------------------------- ATM
 
 def _atms_data(config, subject, source, split):
     """EEG trials and the image index of every trial. source: an encoder name or 'real'."""
@@ -196,7 +196,7 @@ def retrieval_accuracy(features, candidates):
 
 
 def train_atms(config, subject, source, device):
-    """ATM-S with the loss and optimizer of model/ATMS_retrieval.py.
+    """ATM with the loss and optimizer of model/ATMS_retrieval.py.
 
     The epoch is chosen on the 1,000 validation images; test retrieval is only reported.
     """
@@ -244,7 +244,7 @@ def train_atms(config, subject, source, device):
             val_loss = loss_of(val).item()
         history.append({"epoch": epoch, "train_loss": float(np.mean(losses)), "val_loss": val_loss})
         if not np.isfinite(val_loss):
-            raise RuntimeError(f"ATM-S training diverged: {history[-1]}")
+            raise RuntimeError(f"ATM training diverged: {history[-1]}")
         if val_loss < best["val_loss"]:
             best = {"val_loss": val_loss, "epoch": epoch,
                     "eeg_model_state_dict": copy.deepcopy(network.state_dict())}
@@ -287,5 +287,5 @@ def _save_npz(tmp, arrays):
 
 
 def atms_sources(config):
-    """ATM-S models: one per simulated brain, plus one on real EEG (its targets, and a reference)."""
+    """ATM models: one per simulated brain, plus one on real EEG (its targets, and a reference)."""
     return [*config["encoders"].values(), "real"]

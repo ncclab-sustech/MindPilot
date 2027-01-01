@@ -12,7 +12,7 @@ Input
 
 Output
 ------
-mse.csv, appendix_channel_var.pdf, appendix_time_point_var.pdf, appendix_pearson_sample.pdf
+mse.csv, figure_data.npz, appendix_channel_var.pdf, appendix_time_point_var.pdf, appendix_pearson_sample.pdf
 """
 
 import argparse
@@ -79,12 +79,13 @@ def write_mse(rows, path):
 
 
 def panels(subjects):
+    """Two columns of panels at their printed size, so that the font sizes below are the sizes on the page."""
     rows = int(np.ceil(len(subjects) / 2))
-    fig, axes = plt.subplots(rows, 2, figsize=(7.2, 1.55 * rows + 0.5), squeeze=False)
+    fig, axes = plt.subplots(rows, 2, figsize=(6.28, 1.31 * rows + 0.45), squeeze=False)
     for ax, sub in zip(axes.flat, subjects):
-        ax.set_title(f'sub-{sub:02d}', fontsize=9)
+        ax.set_title(f'sub-{sub:02d}', fontsize=9, pad=4)
         ax.spines[['top', 'right']].set_visible(False)
-        ax.tick_params(labelsize=7, width=0.6, length=2.5)
+        ax.tick_params(labelsize=7.5, width=0.6, length=2.5)
     for ax in axes.flat[len(subjects):]:
         ax.set_visible(False)
     return fig, axes
@@ -92,14 +93,50 @@ def panels(subjects):
 
 def finish(fig, axes, xlabel, ylabel, path):
     for ax in axes[:, 0]:
-        ax.set_ylabel(ylabel, fontsize=8)
+        ax.set_ylabel(ylabel, fontsize=8.5)
     for ax in axes[-1]:
-        ax.set_xlabel(xlabel, fontsize=8)
+        ax.set_xlabel(xlabel, fontsize=8.5)
     handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc='upper center', ncol=len(labels), frameon=False, fontsize=9)
-    fig.tight_layout(rect=(0, 0, 1, 1 - 0.32 / fig.get_figheight()), h_pad=0.8)
+    fig.legend(handles, labels, loc='upper center', ncol=len(labels), frameon=False, fontsize=9, borderaxespad=0.1)
+    fig.tight_layout(pad=0.3, rect=(0, 0, 1, 1 - 0.26 / fig.get_figheight()), h_pad=0.7, w_pad=1.0)
+    fig.align_ylabels(axes[:, 0])
     fig.savefig(path)
     plt.close(fig)
+
+
+def plot(data, output_dir):
+    """Draw the three figures from the arrays that main() saves in figure_data.npz."""
+    plt.rcParams.update({'font.family': 'sans-serif', 'font.sans-serif': ['Arial', 'Helvetica', 'DejaVu Sans'],
+                         'pdf.fonttype': 42, 'axes.linewidth': 0.6})
+    subjects, times = data['subjects'], data['times_ms']
+    signals = [('real', 'Real EEG'), *DNNS.items()]
+
+    fig, axes = panels(subjects)
+    for ax, variance in zip(axes.flat, data['channel_variance']):
+        for i, (key, label) in enumerate(signals):
+            ax.bar(np.arange(len(CHANNELS)) + (i - 1) * 0.27, variance[i], 0.27, color=BAR_COLORS[key], label=label)
+        ax.set_xticks(range(len(CHANNELS)), CHANNELS, rotation=90, fontsize=7)
+        ax.set_xlim(-0.7, len(CHANNELS) - 0.3)
+    finish(fig, axes, 'Channel', 'Variance', os.path.join(output_dir, 'appendix_channel_var.pdf'))
+
+    fig, axes = panels(subjects)
+    for ax, variance in zip(axes.flat, data['time_variance']):
+        for (key, label), values in zip(signals, variance):  # values: (channels, times)
+            mean, sem = values.mean(axis=0), values.std(axis=0, ddof=1) / np.sqrt(len(CHANNELS))
+            ax.plot(times, mean, color=LINE_COLORS[key], linewidth=1.2, label=label)
+            ax.fill_between(times, mean - sem, mean + sem, color=LINE_COLORS[key], alpha=0.2, linewidth=0)
+        ax.set_xlim(times[0], times[-1])
+        ax.set_ylim(bottom=0)
+    finish(fig, axes, 'Time after image onset (ms)', 'Variance',
+           os.path.join(output_dir, 'appendix_time_point_var.pdf'))
+
+    fig, axes = panels(subjects)
+    for ax, r in zip(axes.flat, data['image_correlation']):
+        bins = np.linspace(r.min(), r.max(), 31)
+        for (dnn, label), values in zip(DNNS.items(), r):
+            ax.hist(values, bins, facecolor=(HIST_COLORS[dnn], 0.6), edgecolor=(0, 0, 0, 0.8), linewidth=0.5,
+                    label=label)
+    finish(fig, axes, "Pearson's r per image", 'Images', os.path.join(output_dir, 'appendix_pearson_sample.pdf'))
 
 
 def main():
@@ -110,12 +147,9 @@ def main():
     parser.add_argument('--subjects', type=int, nargs='+', default=list(range(1, 11)))
     args = parser.parse_args()
     os.makedirs(args.output_dir, exist_ok=True)
-    plt.rcParams.update({'font.family': 'sans-serif', 'font.sans-serif': ['Arial', 'Helvetica', 'DejaVu Sans'],
-                         'pdf.fonttype': 42, 'axes.linewidth': 0.6})
 
-    figures = {name: panels(args.subjects) for name in ('channel', 'time', 'sample')}
-    rows = []
-    for n, sub in enumerate(args.subjects):
+    rows, channel_variance, time_variance, image_correlation = [], [], [], []
+    for sub in args.subjects:
         real, times = load_real(os.path.join(args.eeg_data_dir, f'sub-{sub:02d}', 'preprocessed_eeg_test.npy'))
         synthetic = {(dnn, pretrained): load_synthetic(os.path.join(
             args.synthetic_dir, f'sub-{sub:02d}_{dnn}_pretrained-{pretrained}_synthetic_eeg_test.npy'))
@@ -124,34 +158,16 @@ def main():
         print(f'sub-{sub:02d} MSE ' + ' '.join(f'{x:.4f}' for x in rows[-1][1]), flush=True)
 
         # The figures show the pretrained networks
-        signals = [('real', 'Real EEG', real)] + [(dnn, label, synthetic[dnn, True]) for dnn, label in DNNS.items()]
-        ax = figures['channel'][1].flat[n]
-        for i, (key, label, eeg) in enumerate(signals):
-            ax.bar(np.arange(len(CHANNELS)) + (i - 1) * 0.27, eeg.var(axis=(0, 2)), 0.27, color=BAR_COLORS[key], label=label)
-        ax.set_xticks(range(len(CHANNELS)), CHANNELS, rotation=60, fontsize=6)
-
-        ax = figures['time'][1].flat[n]
-        for key, label, eeg in signals:
-            variance = eeg.var(axis=0)  # across images: (channels, times)
-            mean, sem = variance.mean(axis=0), variance.std(axis=0, ddof=1) / np.sqrt(len(CHANNELS))
-            ax.plot(times, mean, color=LINE_COLORS[key], linewidth=1.2, label=label)
-            ax.fill_between(times, mean - sem, mean + sem, color=LINE_COLORS[key], alpha=0.2, linewidth=0)
-        ax.set_xlim(times[0], times[-1])
-        ax.set_ylim(bottom=0)
-
-        ax = figures['sample'][1].flat[n]
-        r = {dnn: sample_correlation(synthetic[dnn, True], real) for dnn in DNNS}
-        bins = np.linspace(min(map(np.min, r.values())), max(map(np.max, r.values())), 31)
-        for dnn, label in DNNS.items():
-            ax.hist(r[dnn], bins, facecolor=(HIST_COLORS[dnn], 0.6), edgecolor=(0, 0, 0, 0.8), linewidth=0.5,
-                    label=label)
+        pretrained = [synthetic[dnn, True] for dnn in DNNS]
+        channel_variance.append([eeg.var(axis=(0, 2)) for eeg in (real, *pretrained)])
+        time_variance.append([eeg.var(axis=0) for eeg in (real, *pretrained)])  # across images
+        image_correlation.append([sample_correlation(eeg, real) for eeg in pretrained])
 
     write_mse(rows, os.path.join(args.output_dir, 'mse.csv'))
-    finish(*figures['channel'], 'Channel', 'Variance', os.path.join(args.output_dir, 'appendix_channel_var.pdf'))
-    finish(*figures['time'], 'Time after image onset (ms)', 'Variance',
-           os.path.join(args.output_dir, 'appendix_time_point_var.pdf'))
-    finish(*figures['sample'], "Pearson's r per image", 'Images',
-           os.path.join(args.output_dir, 'appendix_pearson_sample.pdf'))
+    data = {'subjects': np.array(args.subjects), 'times_ms': times, 'channel_variance': np.array(channel_variance),
+            'time_variance': np.array(time_variance), 'image_correlation': np.array(image_correlation)}
+    np.savez(os.path.join(args.output_dir, 'figure_data.npz'), **data)
+    plot(data, args.output_dir)
 
 
 if __name__ == '__main__':

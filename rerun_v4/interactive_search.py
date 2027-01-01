@@ -2,8 +2,8 @@
 
 The pools are rebuilt from the THINGS database as described in the paper: 50 categories with up to 12 images each.
 The 200 test categories of THINGS-EEG2 form four such pools, and each of the 200 test images is the target once, in
-the pool that contains its category. The target image itself is not in the pool. All EEG is predicted by the search
-encoder; the image found by the search is also scored with the held-out encoder.
+the pool that contains its category. The target image itself is not in the pool. All EEG is predicted by the AlexNet
+encoding model; the image found by the search is also scored with the ResNet-50 encoding model.
 
 random          10 new random images per round
 algorithm1      Eqs. (1)-(3) of the paper, experiments/value_table.py

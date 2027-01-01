@@ -157,7 +157,7 @@ def write_csv(path, rows):
 
 
 def model_rows(config):
-    """Accuracy of the encoders (protocol of Table 1) and 200-way test retrieval of the ATM-S models."""
+    """Accuracy of the encoders (protocol of Table 1) and 200-way test retrieval of the ATM models."""
     rows = []
     for subject in config["subjects"]:
         row = {"subject": subject}
@@ -256,7 +256,7 @@ def plot(config, conditions, path):
     axes[2].set_yticks(range(len(others)), [LABELS[n].replace(" (oracle)", "\n(oracle)").replace(", ", ",\n")
                                             for n in others], color="#191919")
     axes[2].invert_yaxis()
-    axes[2].set(title="Final gain", xlabel="Difference in SS\n\u25cf search encoder\n\u25cb held-out encoder")
+    axes[2].set(title="Final gain", xlabel="Difference in SS\n\u25cf AlexNet encoding model\n\u25cb ResNet-50 encoding model")
     for axis in axes:
         axis.title.set_fontsize(8.5)
         axis.grid(axis="x" if axis is axes[2] else "y", color="#e8e8e8", linewidth=0.6)

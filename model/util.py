@@ -9,7 +9,6 @@ try:
     import wandb
 except ImportError:  # Optional dependency used only by wandb_logger.
     wandb = None
-from sre_constants import CATEGORY
 import torch
 import os
 import numpy as np
@@ -608,24 +607,6 @@ def load_model_decoder(model_path, device):
     
     return eeg_model.to(device), img_model.to(device), optimizer_state
 
-def ImageEncoder(images, img_model, preprocess_train, device):
-    batch_size = 20  # Set to an appropriate value
-    image_features_list = []
-      
-    for i in range(0, len(images), batch_size):
-        batch_images = images[i:i + batch_size]
-        image_inputs = torch.stack([preprocess_train(Image.open(img).convert("RGB")) for img in batch_images]).to(device)
-
-        with torch.no_grad():
-            batch_image_features = vlmodel.encode_image(image_inputs)
-            # batch_image_features /= batch_image_features.norm(dim=-1, keepdim=True)
-
-        image_features_list.append(batch_image_features)
-
-    image_features = torch.cat(image_features_list, dim=0)
-        
-    return image_features
-
 def load_all_eeg_signals(eeg_folder):
     """
     Load EEG signals from a folder.
@@ -673,102 +654,6 @@ def get_img_features(img_model, preprocess_train,vlmodel,device,img_path):
     img_embeds = vlmodel.encode_image(image_input)
     return img_embeds
     
-def evaluate_eeg_signals(eeg_model, img_model, eeg_signals_truth, device, truth_folder, false_folder, truth, false):
-    """
-    Classify given EEG signals and compute accuracy.
-    """
-    correct = 0
-    total = 0
-    correct_samples = []
-
-    # Load images from truth and false folders and generate features
-    img_truth_paths = [os.path.join(truth_folder, f"{truth}_{i+1}.jpg") for i in range(len(eeg_signals_truth))]
-    img_truth = ImageEncoder(img_truth_paths, img_model, preprocess_train, device)
-
-    img_false_paths = [os.path.join(false_folder, f"{false}_{i+1}.jpg") for i in range(1)]
-    img_false = ImageEncoder(img_false_paths, img_model, preprocess_train, device)
-
-    with torch.no_grad():
-        # Iterate through EEG signals in truth and false folders
-        for idx, eeg_data in enumerate(eeg_signals_truth):
-            eeg_data = eeg_data.to(device)
-            eeg_features = eeg_model(eeg_data.unsqueeze(0)).float()  # Pass EEG signal through the model
-            logit_scale = eeg_model.logit_scale
-
-            # Extract truth image features
-            img_features_truth = img_truth[idx].unsqueeze(0).float()
-            img_features_false = img_false[idx % len(img_false)].unsqueeze(0).float()  # Cycle through false features
-
-            # Compute logits against truth and false images
-            logits_truth = logit_scale * (eeg_features @ img_features_truth.T)
-            logits_false = logit_scale * (eeg_features @ img_features_false.T)
-
-            # Concatenate truth and false logits to determine classification
-            logits = torch.cat([logits_truth, logits_false], dim=1)
-            predicted_label = torch.argmax(logits)
-
-            true_label = 0  # Label for truth is 0
-
-            if predicted_label == true_label:
-                correct += 1
-                correct_samples.append(idx)
-
-            total += 1
-
-        # Iterate through EEG signals in false folder
-        # for idx, eeg_data in enumerate(eeg_signals_false):
-        #     eeg_data = eeg_data.to(device)
-        #     eeg_features = eeg_model(eeg_data.unsqueeze(0)).float()  # Pass EEG signal through the model
-        #     logit_scale = eeg_model.logit_scale
-
-        #     # Extract truth and false image features
-        #     img_features_truth = img_truth[idx % len(img_truth)].unsqueeze(0).float()  # Cycle through truth features
-        #     img_features_false = img_false[idx].unsqueeze(0).float()
-
-        #     # Compute logits against truth and false images
-        #     logits_truth = logit_scale * (eeg_features @ img_features_truth.T)
-        #     logits_false = logit_scale * (eeg_features @ img_features_false.T)
-
-        #     # Concatenate truth and false logits to determine classification
-        #     logits = torch.cat([logits_truth, logits_false], dim=1)
-        #     predicted_label = torch.argmax(logits)
-
-        #     true_label = 1  # Label for false is 1
-
-        #     if predicted_label == true_label:
-        #         correct += 1
-        #         correct_samples.append(idx + len(eeg_signals_truth))  # Offset index by the number of truth samples
-
-        #     total += 1
-
-    accuracy = correct / total
-    return accuracy, correct_samples
-
-
-
-
-def classification(gene_image_embed, gene_eeg_embed, num_class, test_image_embeds, idx):
-    num_test_samples = test_image_embeds.shape[0]
-    all_idxes = list(range(num_test_samples))
-    rest_idxes = [i for i in all_idxes if i != idx]
-
-    select_idxes = random.sample(rest_idxes, num_class - 1)
-
-    similarities = {}
-    for select_idx in select_idxes:
-        similarity = F.cosine_similarity(gene_eeg_embed, test_image_embeds[select_idx])
-        similarities[select_idx] = similarity
-
-    gene_sim = F.cosine_similarity(gene_image_embed, gene_eeg_embed)
-    similarities[idx] = gene_sim
-
-    max_idx = max(similarities, key=similarities.get)
-
-    if max_idx == idx:
-        return 1
-    else:
-        return 0
-
 def get_image_pool(image_set_path):
     test_images_path = []
     labels = []

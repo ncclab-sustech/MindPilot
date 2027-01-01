@@ -84,18 +84,3 @@ def load_target_psd(target_path, fs, selected_channel_idxes):
     selected_target_signal = target_signal[selected_channel_idxes, :]
     target_psd, _ = psd_array_multitaper(selected_target_signal, fs, adaptive=True, normalization='full', verbose=0)
     return torch.from_numpy(target_psd.flatten()).unsqueeze(0)
-
-
-
-
-
-def get_target_eeg(model_path, target_image_path, save_dir, device):
-    model = load_model_endocer(model_path, device)
-    image_tensor = preprocess_image(target_image_path, device)
-    synthetic_eeg = generate_eeg(model, image_tensor, device)
-    if not os.path.exists(save_dir):
-        os.makedirs(save_dir)
-    filename = os.path.splitext(os.path.basename(target_image_path))[0]
-    target_eeg_path = os.path.join(save_dir, f"{filename}.npy")
-    np.save(target_eeg_path, synthetic_eeg)
-    return target_eeg_path

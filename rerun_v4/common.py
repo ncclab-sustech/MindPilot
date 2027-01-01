@@ -242,7 +242,7 @@ def new_atms():
 def load_atms(config, subject, source, device):
     state = torch.load(atms_path(config, subject, source), map_location="cpu", weights_only=True)
     if state["channels"] != CHANNELS:
-        raise ValueError("ATM-S was trained with another channel order")
+        raise ValueError("ATM was trained with another channel order")
     network = new_atms()
     network.load_state_dict(state["eeg_model_state_dict"])
     return network.to(device).eval()
@@ -258,7 +258,7 @@ def predict_eeg(encoder, images, device, batch_size=256):
 
 @torch.no_grad()
 def eeg_features(atms, eeg, subject, device, batch_size=512):
-    """ATM-S embeddings (n, 1024), aligned with CLIP ViT-H-14 image embeddings."""
+    """ATM (ShallowNet version) embeddings (n, 1024), aligned with CLIP ViT-H-14 image embeddings."""
     parts = []
     for i in range(0, len(eeg), batch_size):
         batch = torch.as_tensor(np.array(eeg[i:i + batch_size], dtype=np.float32)).to(device)

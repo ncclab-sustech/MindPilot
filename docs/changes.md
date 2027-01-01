@@ -18,6 +18,9 @@
 - Benchmark: DPOK and D3PO now run. The penalty of DPOK follows the [authors' code](https://github.com/google-research/google-research/tree/master/dpok); the image pairs and the loss of D3PO follow [its code](https://github.com/yk7333/d3po). Sampling, LoRA and update steps are shared with DDPO.
 - New option: `--generator turbo` generates images with SDXL-Turbo, in the generation script and the real-time server. SDXL-Lightning stays the default ([details](generation.md#image-generator)).
 
+- New: [`image_metrics.py`](../experiments/image_metrics.py) computes the image metrics of Table 2.
+- Removed: three early notebooks (`exp-heuristic_generation_eeg_latent`, `_image_latent` and `_psd_feature`), which need unpublished files (`diffusion_prior.py` and local data), and some unused functions. The notebooks are still on `main`.
+
 **Setup and real-time experiment**
 
 - [`prepare_assets.py`](../experiments/prepare_assets.py) downloads and prepares all inputs. The packages are listed in [`requirements.txt`](../requirements.txt).

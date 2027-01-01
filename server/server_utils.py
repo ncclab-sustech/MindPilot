@@ -664,7 +664,7 @@ def select_from_images_without_eeg(probabilities, similarities, images_list, siz
 NEURACLE_CHANNELS = """Fpz Fp1 Fp2 AF3 AF4 AF7 AF8 Fz F1 F2 F3 F4 F5 F6 F7 F8 FCz FC1 FC2 FC3 FC4 FC5 FC6 FT7 FT8
 Cz C1 C2 C3 C4 C5 C6 T7 T8 CP1 CP2 CP3 CP4 CP5 CP6 TP7 TP8 Pz P3 P4 P5 P6 P7 P8 POz PO3 PO4 PO5 PO6 PO7 PO8 Oz O1 O2
 ECG HEOR HEOL VEOU VEOL""".split()
-# Input channels of ATM-S, with PO5 and PO6 in the places of P1 and P2
+# Input channels of ATM, with PO5 and PO6 in the places of P1 and P2
 ENCODER_CHANNELS = "O1 Oz O2 PO7 PO3 POz PO4 PO8 P7 P5 P3 PO5 Pz PO6 P4 P6 P8".split()
 
 def convert_eeg(eeg_data, downsample=True):

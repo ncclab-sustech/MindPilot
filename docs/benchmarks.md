@@ -27,6 +27,14 @@ Methods, number of targets and sample budget of the last one are set in [`benchm
 DDPO, DPOK and D3PO are off by default; set `"enabled": true` to run them. Together with other methods it needs more than 24 GB of GPU memory, because a second copy of SDXL is loaded. On a 24 GB card, enable one of them alone.
 Select a GPU with `CUDA_VISIBLE_DEVICES`. Results go to `outputs/`.
 
+**Image metrics (Table 2).** [`image_metrics.py`](../experiments/image_metrics.py) computes PixCorr, SSIM, AlexNet(2), AlexNet(5), Inception, CLIP and SwAV for one image per target. First run the [generation script](generation.md) for all 200 targets, then:
+
+```bash
+python experiments/image_metrics.py --images outputs/iclr2026
+```
+
+It compares the best image of every run (`best_reward.png`) with its target and adds the chance level. `--images` also takes a folder with 200 images in the order of the targets. `--random_search 1` adds a random search with 64 images for Subject 1, which needs the models of [`rerun_v4/`](../rerun_v4/README.md). The weights of the metric networks are downloaded on the first run.
+
 **Optimizer benchmark (Table A.4).** These scripts add the pool-selection control and score every method in the same way, on 5 new images per run:
 
 ```bash

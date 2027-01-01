@@ -68,8 +68,9 @@ def compute_curves(synthetic_dirs: list[Path], eeg_data_dir: Path) -> dict[str, 
 def plot(curves: dict[str, np.ndarray], path: Path) -> None:
 	plt.rcParams.update({
 		'font.family': 'sans-serif', 'font.sans-serif': ['Arial', 'Helvetica', 'DejaVu Sans'],
-		'pdf.fonttype': 42, 'axes.linewidth': 0.6})
-	fig, axes = plt.subplots(4, 3, figsize=(7.2, 7.6), sharex=True, sharey=True)
+		'mathtext.fontset': 'custom', 'pdf.fonttype': 42, 'axes.linewidth': 0.6})
+	# Printed size, so that the font sizes below are the sizes on the page
+	fig, axes = plt.subplots(4, 3, figsize=(6.28, 6.6), sharex=True, sharey=True)
 	times = curves['times_ms']
 	panels = [(f'sub-{s:02d}', {k: v[i] for k, v in curves.items() if k != 'times_ms'})
 			for i, s in enumerate(SUBJECTS)]
@@ -83,15 +84,17 @@ def plot(curves: dict[str, np.ndarray], path: Path) -> None:
 		ax.set_title(title, fontsize=9, fontweight='bold' if title.startswith('Mean') else 'normal')
 		ax.set_xlim(times[0], times[-1])
 		ax.spines[['top', 'right']].set_visible(False)
-		ax.tick_params(labelsize=7, width=0.6, length=2.5, labelbottom=True)
+		ax.tick_params(labelsize=7.5, width=0.6, length=2.5, labelbottom=True)
 	for ax in axes[:, 0]:
-		ax.set_ylabel("Pearson's $R$", fontsize=8)
+		ax.set_ylabel("Pearson's $R$", fontsize=8.5)
 	for ax in (*axes[-1, :2], axes[-2, 2]):
-		ax.set_xlabel('Time after image onset (ms)', fontsize=8)
+		ax.set_xlabel('Time after onset (ms)', fontsize=8.5)
 	axes[-1, -1].axis('off')
 	handles, labels = axes[0, 0].get_legend_handles_labels()
-	axes[-1, -1].legend(handles, labels, loc='center', frameon=False, fontsize=8, handlelength=3.2)
-	fig.tight_layout(h_pad=0.8, w_pad=0.6)
+	axes[-1, -1].legend(handles, labels, loc='lower center', bbox_to_anchor=(0.5, -0.26), frameon=False, fontsize=8.5,
+			handlelength=2.6, labelspacing=0.25, borderaxespad=0)
+	fig.tight_layout(pad=0.3, h_pad=0.8, w_pad=0.6)
+	fig.subplots_adjust(left=0.085)
 	fig.savefig(path)
 	plt.close(fig)
 

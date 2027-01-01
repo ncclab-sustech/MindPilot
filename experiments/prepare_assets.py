@@ -6,7 +6,7 @@ Put the files that the experiments expect at their default paths (subject 1):
     test_images/<concept folder>_<file name>                                      200 THINGS-EEG2 test images
     data/clip_embed/<image name>_embed.pt                                         target EEG feature of each image
 
-The target feature of an image is the ATM-S feature of the EEG that the encoder predicts for it.
+The target feature of an image is the ATM feature of the EEG that the encoder predicts for it.
 
     python experiments/prepare_assets.py
 

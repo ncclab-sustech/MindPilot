@@ -53,7 +53,7 @@ These were used to develop and check the method and are not part of the main com
 
 ### Targets
 
-- `synthetic`: the EEG that the search encoder predicts for the target image.
+- `synthetic`: the EEG that the AlexNet encoding model predicts for the target image.
 - `real`: the recorded average response to the target image.
 - `psd`: as `synthetic`, but compared by power spectra (multitaper, 17 channels × 126 frequencies, plain cosine) instead of ATM. The power spectra of any two photos already have a similarity of about 0.96–0.99, so look at the ranks as well.
 - `logpsd`: as `psd`, with log spectra minus their average over the pool.
@@ -118,7 +118,7 @@ All scores belong to the image with the highest reward so far:
 
 - `ss`: similarity score, (1 + cos) / 2. For `psd` targets, the plain cosine.
 - `rank`: rank of the target among the 200 test images, 1 is best.
-- `heldout`, `heldout_rank`: the same from the ResNet-50 encoder and its own ATM. If `ss` rises and `heldout` does not, the search has exploited the search encoder.
+- `heldout`, `heldout_rank`: the same scores from a ResNet-50 encoding model with its own ATM, which the search never uses. They show whether a gain in `ss` is specific to the AlexNet model.
 - `clip`: CLIP similarity to the target image.
 
 ## Other scripts
@@ -153,6 +153,12 @@ python rerun_v4/estimators.py --summarize --out outputs/estimators
 
 ```bash
 python rerun_v4/two_way.py
+```
+
+**PSD targets.** [`psd_analysis.py`](psd_analysis.py) shows why power spectra are a harder target than semantic features: the spectra of the 200 test images, their similarity, and how well a GP predicts the scores of unseen images. It needs the trained models but no GPU, and takes less than a minute.
+
+```bash
+python rerun_v4/psd_analysis.py
 ```
 
 ## Tests

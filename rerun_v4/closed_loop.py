@@ -88,11 +88,11 @@ class Subject:
 class Task:
     """One target of one subject: turns images into scores.
 
-    source 'synthetic': the target EEG is simulated by the search encoder from the target image.
+    source 'synthetic': the target EEG is simulated by the AlexNet encoding model from the target image.
     source 'real':      the target EEG is the recorded average response to the target image.
-    source 'psd':       as 'synthetic', but EEG is compared by its power spectra (plain cosine), not by ATM-S.
+    source 'psd':       as 'synthetic', but EEG is compared by its power spectra (plain cosine), not by ATM.
     source 'logpsd':    as 'psd', but with log spectra minus the average log spectrum of the 200 pool images.
-    The held-out scores come from a second encoder and its own ATM-S. They never steer the search.
+    The 'heldout' scores come from a ResNet-50 encoding model and its own ATM. They never steer the search.
     """
 
     def __init__(self, brain, target, source):
