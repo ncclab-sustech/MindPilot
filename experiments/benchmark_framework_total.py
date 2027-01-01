@@ -1098,9 +1098,13 @@ class HeuristicClosedLoopWrapper(BaseMethod):
 class DDPOWrapper(BaseMethod):
     """DDPO method wrapper - based on d3po implementation, sampling in model/ddpo_sampling.py"""
     
+    method = "DDPO"
+    needs_reference = False  # True if the loss compares the generator with the pretrained one
+    images_per_noise = 1
+    
     def __init__(self, config, device="cuda", shared_models=None):
         super().__init__(config, device)
-        self.name = "DDPO"
+        self.name = self.method
         
         print(f"Initializing {self.name}...")
         
@@ -1156,7 +1160,7 @@ class DDPOWrapper(BaseMethod):
         )
         self.optimizer = None  # Optimizer is also deferred
         
-        print(f"  DDPO initialized: {self.n_epochs} epochs, batch_size={self.batch_size}")
+        print(f"  {self.name} initialized: {self.n_epochs} epochs, batch_size={self.batch_size}")
     
     def _create_independent_pipeline(self, device):
         """Create an independent SDXL pipeline (using the same model as other methods)"""
@@ -1209,8 +1213,31 @@ class DDPOWrapper(BaseMethod):
         
         return pipe
     
+    def _loss(self, sample, step_index, log_prob, noise_pred):
+        """PPO loss of one denoising step"""
+        advantages = torch.clamp(sample["advantages"], -self.adv_clip_max, self.adv_clip_max)
+        ratio = torch.exp(log_prob - sample["log_probs"][:, step_index])
+        unclipped_loss = -advantages * ratio
+        clipped_loss = -advantages * torch.clamp(ratio, 1.0 - self.clip_range, 1.0 + self.clip_range)
+        return torch.mean(torch.maximum(unclipped_loss, clipped_loss))
+    
+    def _score_with_pretrained(self, sample, prompts, max_steps):
+        """Log-probability and noise prediction of every training step for the pretrained generator, which is the one without LoRA"""
+        from model.ddpo_sampling import pipeline_with_logprob
+        
+        reference = []
+        self.pipe.unet.disable_adapters()
+        pipeline_with_logprob(
+            self.pipe, prompt=prompts, latents=sample["latents"][:, 0].detach(),
+            num_inference_steps=self.num_inference_steps, eta=self.eta,
+            given_trajectory=sample["next_latents"], max_steps=max_steps, with_grad=False,
+            step_callback=lambda step_index, log_prob, noise_pred: reference.append((log_prob, noise_pred)),
+        )
+        self.pipe.unet.enable_adapters()
+        return reference
+    
     def optimize(self, target_eeg_feature, target_idx, budget=50):
-        """Run DDPO optimization (based on d3po, using gradient accumulation to avoid GPU memory spikes)"""
+        """Run the optimization (based on d3po, using gradient accumulation to avoid GPU memory spikes)"""
         from model.ddpo_sampling import pipeline_with_logprob
         
         # Step 1: Remove all existing LoRA adapters (avoid conflicts with other methods)
@@ -1268,7 +1295,7 @@ class DDPOWrapper(BaseMethod):
                     images, latents, log_probs = pipeline_with_logprob(
                         self.pipe, prompt=prompts,
                         num_inference_steps=self.num_inference_steps,
-                        eta=self.eta, generator=generator,
+                        eta=self.eta, generator=generator, images_per_noise=self.images_per_noise,
                     )
                 
                 # Convert to PIL and immediately move to CPU
@@ -1331,18 +1358,12 @@ class DDPOWrapper(BaseMethod):
                 # Mark latents as requiring gradients
                 sample["latents"].requires_grad = True
                 
-                # Accumulate the PPO loss of one denoising step
-                def ppo_step(step_index, log_prob):
-                    advantages = torch.clamp(
-                        sample["advantages"], -self.adv_clip_max, self.adv_clip_max
-                    )
-                    ratio = torch.exp(log_prob - sample["log_probs"][:, step_index])
-                    unclipped_loss = -advantages * ratio
-                    clipped_loss = -advantages * torch.clamp(
-                        ratio, 1.0 - self.clip_range, 1.0 + self.clip_range
-                    )
-                    loss = torch.mean(torch.maximum(unclipped_loss, clipped_loss))
-                    loss.backward()
+                if self.needs_reference:
+                    sample["reference"] = self._score_with_pretrained(sample, prompts, num_train_timesteps)
+                
+                # Accumulate the loss of one denoising step
+                def train_step(step_index, log_prob, noise_pred):
+                    self._loss(sample, step_index, log_prob, noise_pred).backward()
                 
                 # Score the stored trajectory again with gradients, on the first denoising steps only
                 pipeline_with_logprob(
@@ -1351,7 +1372,7 @@ class DDPOWrapper(BaseMethod):
                     num_inference_steps=self.num_inference_steps,
                     eta=self.eta,
                     given_trajectory=sample["next_latents"],
-                    step_callback=ppo_step,
+                    step_callback=train_step,
                     max_steps=num_train_timesteps,
                 )
                 torch.nn.utils.clip_grad_norm_(self.pipe.unet.parameters(), max_norm=1.0)
@@ -1483,152 +1504,59 @@ class DDPOWrapper(BaseMethod):
             torch.cuda.synchronize()
 
 
-class DPOKWrapper(BaseMethod):
-    """DPOK method wrapper - based on d3po implementation, with KL divergence constraint"""
+class DPOKWrapper(DDPOWrapper):
+    """
+    DPOK: DDPO plus a penalty that keeps the generator close to the pretrained one.
     
-    def __init__(self, config, device="cuda", shared_models=None):
-        super().__init__(config, device)
-        self.name = "DPOK"
-        
-        print(f"Initializing {self.name}...")
-        
-        # Import dependencies
-        from peft import LoraConfig
-        from model.ATMS_retrieval import ATMS, get_eeg_features
-        d3po_path = os.environ.get("MINDPILOT_D3PO_PATH")
-        if d3po_path and d3po_path not in sys.path:
-            sys.path.append(d3po_path)
-        
-        # Check whether to use shared models
-        if shared_models is not None:
-            print("  Using shared models...")
-            # Use shared model instances
-            self.eeg_model = shared_models.get('eeg_model')
-            self.encoding_model = shared_models.get('encoding_model')
-            
-            # Use the shared SDXL pipeline (don't create a new one!)
-            self.pipe = shared_models.get('sdxl_pipe')
-            if self.pipe is None:
-                raise ValueError("Shared SDXL pipeline not found!")
-            print("  Using shared SDXL pipeline")
-        else:
-            # Standalone mode: create own pipeline and models
-            print("  Standalone mode: loading independently...")
-            self.pipe = self._create_independent_pipeline(device)
-            self.eeg_model = self._load_eeg_model(config['eeg_model_path'])
-            self.encoding_model = self._load_encoding_model(config['encoding_model_path'])
-        
-        self.subject = config.get('subject', 'sub-01')
-        
-        # Training parameters
-        self.n_epochs = config.get('n_epochs', 5)
-        self.batch_size = config.get('batch_size', 4)
-        self.learning_rate = config.get('learning_rate', 3e-5)
-        self.use_lora = config.get('use_lora', True)
-        self.clip_range = config.get('clip_range', 1e-4)
-        self.adv_clip_max = config.get('adv_clip_max', 5)
-        self.kl_ratio = config.get('kl_ratio', 0.01)  # DPOK-specific: KL divergence coefficient
-        self.num_inference_steps = config.get('num_inference_steps', 8)
-        self.guidance_scale = 0.0
-        self.eta = 0.0
-        
-        # Freeze non-trainable components
-        self.pipe.vae.requires_grad_(False)
-        self.pipe.text_encoder.requires_grad_(False)
-        self.pipe.text_encoder_2.requires_grad_(False)
-        
-        # Deferred LoRA configuration: add at optimize() time to avoid conflicts with other methods
-        print("  LoRA will be configured on first optimize() call")
-        self.lora_config = LoraConfig(
-            r=16,
-            lora_alpha=16,
-            init_lora_weights="gaussian",
-            target_modules=["to_k", "to_q", "to_v", "to_out.0"],
-        )
-        self.optimizer = None  # Optimizer is also deferred
-        
-        print(f"  DPOK initialized: {self.n_epochs} epochs, batch_size={self.batch_size}, kl_ratio={self.kl_ratio}")
+    The penalty follows the authors' code, the squared difference between the two noise predictions:
+    https://github.com/google-research/google-research/tree/master/dpok (forward_calculate_logprob, _train_policy_func).
+    kl_ratio weighs it against a PPO loss of weight 1, as in the D3PO repository. The authors' README gives the policy term a weight of 10.
+    scripts/rm/train_dpok.py of the D3PO repository is not used here. Its KL term compares the samples of one batch
+    with the generator that drew them, so it is zero when every batch is used for a single update.
+    """
     
-    def _create_independent_pipeline(self, device):
-        """Create an independent SDXL pipeline (using the same model as other methods)"""
-        from diffusers import AutoencoderKL, DDIMScheduler, UNet2DConditionModel, StableDiffusionXLPipeline
-        from safetensors.torch import load_file
-        from huggingface_hub import hf_hub_download
-        
-        # Use the same model configuration as Generator4Embeds
-        model_id = "stabilityai/stable-diffusion-xl-base-1.0"
-        
-        # Load UNet (SDXL-Lightning 8-step model)
-        unet = UNet2DConditionModel.from_pretrained(
-            model_id, 
-            subfolder="unet", 
-            torch_dtype=torch.bfloat16, 
-            use_safetensors=True, 
-            variant="fp16"
-        )
-        unet.load_state_dict(load_file(hf_hub_download(
-            "ByteDance/SDXL-Lightning", 
-            "sdxl_lightning_8step_unet.safetensors"
-        )))
-        
-        # Load VAE
-        vae = AutoencoderKL.from_pretrained(
-            "madebyollin/sdxl-vae-fp16-fix", 
-            torch_dtype=torch.bfloat16
-        )
-        
-        # Load Scheduler
-        scheduler = DDIMScheduler.from_pretrained(
-            model_id, 
-            subfolder="scheduler",
-            timestep_spacing="trailing"
-        )
-        
-        # Create pipeline (not using ExtendedStableDiffusionXLPipeline to avoid IP-Adapter related code)
-        pipe = StableDiffusionXLPipeline.from_pretrained(
-            model_id, 
-            unet=unet, 
-            vae=vae, 
-            scheduler=scheduler, 
-            torch_dtype=torch.bfloat16, 
-            use_safetensors=True, 
-            variant="fp16"
-        )
-        
-        pipe.vae.enable_slicing()
-        pipe.to(device)
-        
-        return pipe
-        
-    def optimize(self, target_eeg_feature, target_idx, budget=50):
-        """Run DPOK optimization (based on d3po, with KL divergence constraint)"""
-        # Implementation similar to DDPO, but adds a KL divergence term in the loss
-        # For brevity, detailed implementation is omitted; consistent with DPOKWrapper in benchmark_framework.py
-        # Refer to DDPOWrapper above and add KL divergence constraint in callback_func
-        pass
+    method = "DPOK"
+    needs_reference = True
     
-    def reset(self):
-        """Reset DPOK state"""
-        pass
+    def _loss(self, sample, step_index, log_prob, noise_pred):
+        old_noise_pred = sample["reference"][step_index][1]
+        kl_regularizer = (noise_pred.float() - old_noise_pred.float()) ** 2
+        return super()._loss(sample, step_index, log_prob, noise_pred) + self.config.get("kl_ratio", 0.01) * kl_regularizer.mean()
 
 
-class D3POWrapper(BaseMethod):
-    """D3PO method wrapper - based on d3po implementation, using pairwise preference learning"""
+class D3POWrapper(DDPOWrapper):
+    """
+    D3PO: direct preference optimization. Two images start from the same noise, and the one with the higher reward is preferred.
     
-    def __init__(self, config, device="cuda", shared_models=None):
-        super().__init__(config, device)
-        self.name = "D3PO"
-        print(f"Initializing {self.name}...")
-        # Detailed implementation omitted; consistent with benchmark_framework.py
-        pass
+    Pairs, compare() and the loss follow the authors' code:
+    https://github.com/yk7333/d3po/blob/main/scripts/rm/train_d3po.py (MIT License, Copyright (c) 2023 Kai Yang).
+    Needs an even batch size.
+    """
     
-    def optimize(self, target_eeg_feature, target_idx, budget=50):
-        """Run D3PO optimization"""
-        pass
+    method = "D3PO"
+    needs_reference = True
+    images_per_noise = 2
     
-    def reset(self):
-        """Reset D3PO state"""
-        pass
+    @staticmethod
+    def _compare(a, b):
+        """+1 for the preferred image of each pair and -1 for the other, 0 for both if the rewards are equal"""
+        a, b = a[..., None], b[..., None]
+        a_dominates = torch.logical_and(torch.all(a <= b, dim=1), torch.any(a < b, dim=1))
+        b_dominates = torch.logical_and(torch.all(b <= a, dim=1), torch.any(b < a, dim=1))
+        c = torch.zeros([a.shape[0], 2], dtype=torch.float, device=a.device)
+        c[a_dominates] = torch.tensor([-1., 1.], device=a.device)
+        c[b_dominates] = torch.tensor([1., -1.], device=a.device)
+        return c
+    
+    def _loss(self, sample, step_index, log_prob, noise_pred):
+        beta, eps = self.config.get("beta", 0.1), self.config.get("eps", 0.1)
+        rewards = sample["rewards"].reshape(-1, 2)
+        human_prefer = self._compare(rewards[:, 0], rewards[:, 1])
+        ratio = torch.exp(log_prob - sample["reference"][step_index][0]).reshape(-1, 2)
+        ratio_0 = torch.clamp(ratio[:, 0], 1 - eps, 1 + eps)
+        ratio_1 = torch.clamp(ratio[:, 1], 1 - eps, 1 + eps)
+        return -torch.log(torch.sigmoid(
+            beta * torch.log(ratio_0) * human_prefer[:, 0] + beta * torch.log(ratio_1) * human_prefer[:, 1])).mean()
 
 
 # ==================== Additional Method 1: Bayesian Optimization ====================
@@ -2424,14 +2352,20 @@ class BenchmarkFramework:
                 method_configs['ddpo'], self.device,
                 shared_models=self.shared_models
             )
-            
-        # DPOK (requires full implementation, skipped here)
-        # if method_configs.get('dpok', {}).get('enabled'):
-        #     methods['DPOK'] = DPOKWrapper(...)
-            
-        # D3PO (requires full implementation, skipped here)
-        # if method_configs.get('d3po', {}).get('enabled'):
-        #     methods['D3PO'] = D3POWrapper(...)
+        
+        # DPOK
+        if method_configs.get('dpok', {}).get('enabled'):
+            methods['DPOK'] = DPOKWrapper(
+                method_configs['dpok'], self.device,
+                shared_models=self.shared_models
+            )
+        
+        # D3PO
+        if method_configs.get('d3po', {}).get('enabled'):
+            methods['D3PO'] = D3POWrapper(
+                method_configs['d3po'], self.device,
+                shared_models=self.shared_models
+            )
         
         # Bayesian Optimization
         if method_configs.get('bayesian_opt', {}).get('enabled'):

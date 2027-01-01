@@ -142,7 +142,7 @@ class LinearEncoder:
         if self.features.nbytes < GPU_CACHE_BYTES:
             key = (str(Path(features_path).resolve()), os.stat(features_path).st_mtime_ns, str(self.mean.device))
             if key not in SHARED:
-                SHARED[key] = [block.to(device) for block in self._read()]
+                SHARED[key] = [block.to(device) if self.mean.is_cuda else block.float() for block in self._read()]
             self.cache = SHARED[key]
 
     def _read(self, workers=4, ahead=8):

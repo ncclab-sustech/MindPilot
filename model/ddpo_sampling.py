@@ -1,5 +1,5 @@
 """
-SDXL sampling that also returns the log-probability of every denoising step, as DDPO needs.
+SDXL sampling that also returns the log-probability of every denoising step, as DDPO, DPOK and D3PO need.
 
 The public DDPO and D3PO repositories only provide this for Stable Diffusion 1.x. The step below follows
 their formula: a DDIM step with noise, whose Gaussian log-density is averaged over the latent dimensions.
@@ -54,14 +54,16 @@ def _encode_prompt(pipe, prompt, device):
 
 
 def pipeline_with_logprob(pipe, prompt, latents=None, num_inference_steps=8, eta=1.0, output_type="pt", generator=None,
-                          given_trajectory=None, step_callback=None, max_steps=None):
+                          given_trajectory=None, step_callback=None, max_steps=None, with_grad=True, images_per_noise=1):
     """
     Sample images without classifier-free guidance, or score a stored trajectory again with gradients.
 
     Args:
         prompt: list of prompts, one image each
         given_trajectory: (batch, steps, C, H, W) stored next latents. If set, gradients are enabled and no image is decoded
-        step_callback: called as step_callback(step_index, log_prob) after every step
+        step_callback: called as step_callback(step_index, log_prob, noise_pred) after every step
+        with_grad: False to score a stored trajectory without gradients
+        images_per_noise: 2 starts every two consecutive images from the same noise, as D3PO does
         max_steps: stop after this many steps (training uses only the first ones)
 
     Returns:
@@ -80,7 +82,8 @@ def pipeline_with_logprob(pipe, prompt, latents=None, num_inference_steps=8, eta
 
     pipe.scheduler.set_timesteps(num_inference_steps, device=device)
     if latents is None:
-        latents = torch.randn((n, unet.config.in_channels, size, size), generator=generator, device=device, dtype=torch.float32)
+        latents = torch.randn((n // images_per_noise, unet.config.in_channels, size, size), generator=generator, device=device, dtype=torch.float32)
+        latents = latents.repeat_interleave(images_per_noise, dim=0)
         latents = latents.to(embeds.dtype) * pipe.scheduler.init_noise_sigma
 
     scoring = given_trajectory is not None
@@ -88,13 +91,13 @@ def pipeline_with_logprob(pipe, prompt, latents=None, num_inference_steps=8, eta
         unet.enable_gradient_checkpointing()
 
     all_latents, log_probs = [latents], []
-    with torch.set_grad_enabled(scoring):
+    with torch.set_grad_enabled(scoring and with_grad):
         for i, t in enumerate(pipe.scheduler.timesteps[:max_steps]):
             noise_pred = unet(latents, t, encoder_hidden_states=embeds, added_cond_kwargs=condition, return_dict=False)[0]
             latents, log_prob = ddim_step_with_logprob(
                 pipe.scheduler, noise_pred, t, latents, eta, generator, given_trajectory[:, i] if scoring else None)
             if step_callback is not None:
-                step_callback(i, log_prob)
+                step_callback(i, log_prob, noise_pred)
             all_latents.append(latents)
             log_probs.append(log_prob)
 

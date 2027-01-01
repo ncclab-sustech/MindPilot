@@ -2,7 +2,7 @@
 Print Table A.4 from the results of run_search.py and run_ddpo.py.
 
 Scores are averaged over the seeds. Methods are compared across targets with two-sided Wilcoxon signed-rank tests at
-200 samples, Holm-corrected over the five competitors of each MindPilot variant.
+200 samples, Holm-corrected over the competitors of each MindPilot variant.
 
 Usage: python experiments/table_a4/summarize.py [results folder]
 """
@@ -16,8 +16,8 @@ import numpy as np
 from scipy.stats import wilcoxon
 
 BUDGETS = ["5", "10", "50", "200"]
-COMPETITORS = {"ddpo": "DDPO, lr 3e-5", "ddpo_lr3e-4": "DDPO, lr 3e-4", "bo": "BO", "cma": "CMA-ES",
-               "pool_selection": "Pool selection"}
+COMPETITORS = {"ddpo": "DDPO, lr 3e-5", "ddpo_lr3e-4": "DDPO, lr 3e-4", "dpok": "DPOK, lr 3e-5", "dpok_lr3e-4": "DPOK, lr 3e-4",
+               "d3po": "D3PO, lr 3e-5", "d3po_lr3e-4": "D3PO, lr 3e-4", "bo": "BO", "cma": "CMA-ES", "pool_selection": "Pool selection"}
 MINDPILOT = {"offline": "MindPilot (Offline)", "algorithm2": "MindPilot (Closed-loop)",
              "closed": "Closed loop, no table"}  # the older loop of benchmark_framework_total.py
 NAMES = {**COMPETITORS, "untrained": "Generator, untrained", **MINDPILOT}

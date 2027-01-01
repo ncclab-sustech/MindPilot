@@ -24,8 +24,7 @@ The first two scripts give Table A.3. The upcoming version 4 of the paper update
 In the closed loop, `MINDPILOT_PARENT_SELECTION` sets how parents are drawn: `value` (default, Algorithm 2), `value_raw` (without the division in Eq. (3), see `--raw_scores` in [Generation](generation.md)) or `round_reward` (rewards of the last round only, as a control without value update).
 
 Methods, number of targets and sample budget of the last one are set in [`benchmark_config_total.json`](../experiments/benchmark_config_total.json).
-DDPO is off by default; set `"enabled": true` to run it. Together with other methods it needs more than 24 GB of GPU memory, because a second copy of SDXL is loaded. On a 24 GB card, enable DDPO alone.
-DPOK and D3PO are listed in the file but not implemented.
+DDPO, DPOK and D3PO are off by default; set `"enabled": true` to run them. Together with other methods it needs more than 24 GB of GPU memory, because a second copy of SDXL is loaded. On a 24 GB card, enable one of them alone.
 Select a GPU with `CUDA_VISIBLE_DEVICES`. Results go to `outputs/`.
 
 **Optimizer benchmark (Table A.4).** These scripts add the pool-selection control and score every method in the same way, on 5 new images per run:
@@ -42,9 +41,9 @@ python experiments/table_a4/run_ddpo.py
 python experiments/table_a4/summarize.py
 ```
 
-`run_search.py` runs pool selection, MindPilot, Bayesian optimization and CMA-ES. `algorithm2` is MindPilot (Closed-loop); `closed` is the older closed loop without the score table, kept for comparison. `run_ddpo.py` runs DDPO with two learning rates.
-Together they take about 9 hours on one RTX 5090. An interrupted run continues where it stopped.
+`run_search.py` runs pool selection, MindPilot, Bayesian optimization and CMA-ES. `algorithm2` is MindPilot (Closed-loop); `closed` is the older closed loop without the score table, kept for comparison. `run_ddpo.py` runs DDPO, DPOK and D3PO, each with two learning rates; `--methods` selects some of them. With the linear encoder, `MINDPILOT_ENCODER_DEVICE=cpu` keeps its 7 GB out of the GPU memory.
+Together they take about 22 hours on one RTX 5090. An interrupted run continues where it stopped.
 To use two GPUs, start each script twice with `--workers 2` and `--worker 0` or `--worker 1`.
 
-On the same type of GPU, a rerun gives the same scores for every method except DDPO, whose training is not deterministic on the GPU.
+On the same type of GPU, a rerun gives the same scores for every method except DDPO, DPOK and D3PO, whose training is not deterministic on the GPU.
 In the paper's runs, the random photo crops before CLIP and the seed of CMA-ES were not fixed yet. Expect small differences from Table A.4 for pool selection, Bayesian optimization, CMA-ES and DDPO.
