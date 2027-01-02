@@ -499,11 +499,9 @@ def generate_benchmark_report(all_results, config):
     df.to_csv(csv_path, index=False)
     print(f"\nDetailed results saved to: {csv_path}")
     
-    # 2. Compute summary statistics
-    summary_stats = df.groupby('Method').agg({
-        'EEG_Score': ['mean', 'std', 'min', 'max'],
-        'CLIP_Score': ['mean', 'std', 'min', 'max']
-    }).round(4)
+    # 2. Compute summary statistics over targets, after averaging the images of each target
+    summary_stats = df.groupby(['Method', 'Target_Idx'])[['EEG_Score', 'CLIP_Score']].mean().groupby('Method').agg(
+        ['mean', 'std', 'min', 'max']).round(4)
     
     summary_path = os.path.join(save_path, f'summary_statistics_{timestamp}.csv')
     summary_stats.to_csv(summary_path)

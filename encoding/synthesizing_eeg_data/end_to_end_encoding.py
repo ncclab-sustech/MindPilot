@@ -40,10 +40,7 @@ from tqdm import tqdm
 from sklearn.utils import resample
 from copy import deepcopy
 from PIL import Image
-from encoding_config import PCA_SCRIPT_DIR, PROJECT_DIR, str2bool
-
-import cornet
-
+from encoding_config import CORNET_S_WEIGHT, PCA_SCRIPT_DIR, PROJECT_DIR, str2bool
 
 from end_to_end_encoding_utils import load_images
 from end_to_end_encoding_utils import load_eeg_data
@@ -55,7 +52,6 @@ parser.add_argument('--sub', type=int, default=8)
 parser.add_argument('--modeled_time_points', type=str, default='all')
 parser.add_argument('--dnn', type=str, default='cornet_s')
 parser.add_argument('--pretrained', type=str2bool, default=False)
-parser.add_argument('--layer', default='V2', type=str)
 parser.add_argument('--epochs', type=int, default=50)
 parser.add_argument('--lr', type=float, default=1e-5)
 parser.add_argument('--weight_decay', type=float, default=0.)
@@ -154,54 +150,32 @@ synthetic_data = np.zeros((y_test.shape))
 best_epochs = np.zeros((num_models))
 
 # =============================================================================
-# Cornet
+# CORnet-S
 # =============================================================================
-class CustomCornetS(nn.Module):
-    def __init__(self, layer_name, out_features, pretrained=True):
-        super(CustomCornetS, self).__init__()
+def build_cornet_s(out_features, pretrained):
+	"""CORnet-S with a linear layer to the EEG after its classification layer.
 
-        # Load CORnet-S model
-        model_name = 'cornet_s'
-        model = getattr(cornet, model_name)
-        self.model = model(pretrained=pretrained)
+	The layer names are those of the released checkpoints. Their training script
+	ignored ``pretrained``: the released CORnet-S encoders, also those in the
+	folders ``pretrained-True``, all started from random weights.
+	"""
+	import cornet
 
-        # Specify the target layer
-        self.layer_name = layer_name
+	if pretrained and os.path.isfile(CORNET_S_WEIGHT):
+		model = cornet.cornet_s(pretrained=False, map_location='cpu')
+		model.load_state_dict(torch.load(CORNET_S_WEIGHT, map_location='cpu',
+			weights_only=False)['state_dict'])
+	else:
+		model = cornet.cornet_s(pretrained=pretrained, map_location='cpu')
+	model = model.module
+	model.decoder = nn.Sequential(
+		model.decoder.avgpool,
+		model.decoder.flatten,
+		model.decoder.linear,
+		nn.Linear(in_features=1000, out_features=out_features),
+		model.decoder.output)
+	return model
 
-        # Global average pooling
-        self.global_avg_pool = nn.AdaptiveAvgPool2d((1, 1))
-
-        # Get the input features for the specified layer
-        in_features = self.get_in_features(self.layer_name)
-
-        # Final fully connected layer mapping to EEG dimensions
-        self.fc = nn.Linear(in_features, out_features)
-
-    def get_in_features(self, layer_name):
-        """Return output feature size for each layer."""
-        layer_in_features = {
-            'V1': 64,
-            'V2': 128,
-            'V4': 256,
-            'IT': 512,
-            'decoder': 1000
-        }
-
-        return layer_in_features[layer_name]
-
-    def forward(self, x):
-        """Pass the input through the selected layer and handle the output."""
-        # Ensure input is of shape [bs, 3, 224, 224]
-        x = self.model(x)  # Pass through the full model
-
-        # Apply global average pooling and flatten the output
-        x = self.global_avg_pool(x)
-        x = x.view(x.size(0), -1)  # Flatten
-
-        # Final output mapping to EEG dimensions
-        x = self.fc(x)
-
-        return x
 
 # Loop across independent models
 for m in range(num_models):
@@ -229,7 +203,7 @@ for m in range(num_models):
 		model.fc = nn.Linear(in_features=2048, out_features=out_features)
 	# Cornet_s
 	if args.dnn == 'cornet_s':
-		model = CustomCornetS(layer_name=args.layer, out_features=out_features, pretrained=args.pretrained)
+		model = build_cornet_s(out_features, args.pretrained)
 
 
 	model.to(device)
@@ -241,7 +215,7 @@ for m in range(num_models):
 	# TensorBoard
 	save_dir = os.path.join(args.project_dir, 'results_250hz', 'sub-'+
 		format(args.sub,'02'), 'synthetic_eeg_data', 'encoding-end_to_end',
-		'dnn-'+args.dnn, 'modeled_time_points-'+args.modeled_time_points, str(args.layer),
+		'dnn-'+args.dnn, 'modeled_time_points-'+args.modeled_time_points,
 		'pretrained-'+str(args.pretrained), 'lr-{:.0e}'.format(args.lr)+
 		'__wd-{:.0e}'.format(args.weight_decay)+'__bs-'+
 		format(args.batch_size,'03'))

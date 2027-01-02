@@ -18,7 +18,7 @@ class GPSurrogate:
     to any target, not to this target in particular: read SS together with the target rank.
 
     standardize=True rescales the rewards to mean 0 and SD REWARD_SD first. PSD similarities are all close
-    to 1 (SD 0.009), so without it the gradient is almost the one for constant rewards (cosine 0.98).
+    to 1 (SD 0.009), so without it the gradient is almost the one for constant rewards (cosine 0.97).
     """
 
     REWARD_SD = 0.1  # SD of the SS over the pool images; keeps the step size of the semantic target

@@ -168,7 +168,9 @@ python encoding/synthesizing_eeg_data/compare_synthetic_eeg.py \
 `sub-01_alexnet_pretrained-True_synthetic_eeg_test.npy`. The preprocessed
 recordings and the encoder output store the 17 channels in different orders
 (Pz, P3, P7, ... and O1, Oz, O2, ...). Always match them by `ch_names`, as this
-script does, before comparing the two.
+script does, before comparing the two. The released CORnet-S encoders of both
+initializations started from random weights (see `build_cornet_s` in
+`end_to_end_encoding.py`).
 
 ## Minimal Run
 

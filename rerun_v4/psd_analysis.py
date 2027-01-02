@@ -38,14 +38,18 @@ def agreement(a, b):
     return float(np.mean([np.corrcoef(a[t][OTHER[t]], b[t][OTHER[t]])[0, 1] for t in range(N_TEST)]))
 
 
-def prediction(scores, kernel, noise):
-    """Correlation between predicted and true scores of the unseen images, averaged over the targets."""
+def prediction(scores, kernel, noise, standardize=True):
+    """Correlation between predicted and true scores of the unseen images, averaged over the targets.
+
+    standardize=False fits the raw rewards, as the gradient guidance does by default.
+    """
     rng, out = np.random.default_rng(0), []
     for target in range(N_TEST):
         others = np.delete(np.arange(N_TEST), target)
         seen = rng.choice(others, SEEN, replace=False)
         unseen, rewards = np.setdiff1d(others, seen), scores[target][seen]
-        rewards = (rewards - rewards.mean()) / rewards.std()
+        if standardize:
+            rewards = (rewards - rewards.mean()) / rewards.std()
         weights = np.linalg.solve(kernel[np.ix_(seen, seen)] + noise * np.eye(SEEN), rewards)
         out.append(np.corrcoef(kernel[np.ix_(unseen, seen)] @ weights, scores[target][unseen])[0, 1])
     return float(np.mean(out))
@@ -79,7 +83,8 @@ def analyze(job):
             "r_with_clip": {k: agreement(similarity[k], between_photos) for k in ("SS", "PSD")},
             "r_with_edge_energy": agreement(similarity["PSD"], -np.abs(low[:, None, 3] - low[None, :, 3])),
             "prediction": {f"{score}, {space}": prediction(similarity[score], *kernels[space])
-                           for score, space in PREDICTIONS}}
+                           for score, space in PREDICTIONS},
+            "prediction_raw": {k: prediction(similarity[k], *kernels["CLIP"], standardize=False) for k in ("SS", "PSD")}}
 
 
 def plot(rows, path):
@@ -137,6 +142,8 @@ def main(config, workers):
     show("correlation with edge-energy similarity, PSD", [row["r_with_edge_energy"] for row in rows])
     for score, space in PREDICTIONS:
         show(f"prediction of unseen scores, {score}, {space}", [row["prediction"][f"{score}, {space}"] for row in rows])
+    for key in ("SS", "PSD"):
+        show(f"prediction of unseen scores, {key}, CLIP, raw rewards", [row["prediction_raw"][key] for row in rows])
 
 
 if __name__ == "__main__":

@@ -33,7 +33,7 @@ Select a GPU with `CUDA_VISIBLE_DEVICES`. Results go to `outputs/`.
 python experiments/image_metrics.py --images outputs/iclr2026
 ```
 
-It compares the best image of every run (`best_reward.png`) with its target and adds the chance level. `--images` also takes a folder with 200 images in the order of the targets. `--random_search 1` adds a random search with 64 images for Subject 1, which needs the models of [`rerun_v4/`](../rerun_v4/README.md). The weights of the metric networks are downloaded on the first run.
+It compares the best image of every run (`best_reward.png`) with its target and adds the chance level. `--images` also takes a folder with 200 images in the order of the targets. `--random_search 1` adds a random search with 64 images for Subject 1, which needs the models of [`rerun_v4/`](../rerun_v4/README.md). The weights of the metric networks are downloaded on the first run. The supplementary table with 200 targets in the paper was made with `--raw_scores` in the generation script.
 
 **Optimizer benchmark (Table A.4).** These scripts add the pool-selection control and score every method in the same way, on 5 new images per run:
 
