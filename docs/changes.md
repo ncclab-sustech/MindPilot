@@ -33,6 +33,6 @@
 
 - What was wrong: to compute the semantic feature, the server passes 17 of the 64 recorded channels to ATM. On `main`, every channel index was one too high, so each input came from the next row of the recording. For example, O2 was read from the ECG row.
 - What is fixed: the channels are now picked by name. P1 and P2 are not in the montage of the Neuracle cap, so PO5 and PO6 take their places.
-- What it affects: the semantic-feature sessions of the mental-matching task in the paper were recorded with the old indices, which probably lowered their scores. The PSD feature uses all 59 EEG channels, and the emotion task uses the ratings, so neither changes. The simulations do not use this code.
+- What it affects: the semantic feature of the mental-matching task. The sessions in the paper were recorded before this fix, so their similarity scores may be lower than with the correct channels. The PSD feature uses all 59 EEG channels, and the emotion task uses the ratings, so neither changes. The simulations do not use this code.
 
 **New simulations** ([`rerun_v4/`](../rerun_v4/README.md)): encoders trained from scratch, the same number of images for every method, and a second encoder that scores the results independently.
