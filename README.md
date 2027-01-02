@@ -27,6 +27,8 @@ Closed-loop Visual Stimulation Optimization <br>for Brain Modulation with EEG-gu
 
 ## 📰 News
 
+- **2027-01-02** · 🧠 Check out our follow-up work **[NeuroPlato](https://github.com/NeuroPlato/NeuroPlato)** (*A foundation model of visual brain activity across modalities and species*). One neural backbone, pretrained on 16 datasets with seven recording modalities in humans, macaques and mice, for visual decoding, neural encoding and signal conversion. [Paper](https://arxiv.org/abs/2612.24909) · [Project page](https://neuroplato.github.io) · [Weights](https://huggingface.co/NeuroPlato) · [Code](https://github.com/NeuroPlato/NeuroPlato)
+- **2027-01-02** · 🔥 Check out our follow-up work **[BHA](https://github.com/ncclab-sustech/BHA)** (*Beyond Hierarchical Alignment: Distilling Teacher Diversity for Brain Visual Decoding*, **ICLR 2027**). One brain encoder distils four vision teachers and decodes images from EEG, MEG, fMRI and MUA. [Paper](https://arxiv.org/abs/2611.36444) · [Project page](https://ncclab-sustech.github.io/BHA-project-page/) · [Demo](https://huggingface.co/spaces/LidongYang/BHA) · [Code](https://github.com/ncclab-sustech/BHA)
 - **2026-12-29** · 🔧 The `develop` branch is out, with [corrected code](#-changes-from-main) and [simulations with matched budgets](rerun_v4/README.md).
 - **2026-06-19** · 🧠 The [encoding](encoding/README.md) directory for training the proxy models is added.
 - **2026-03-08** · 🚀 The code and the [Hugging Face](https://huggingface.co/datasets/LidongYang/Mindpilot) resources are updated.
@@ -151,7 +153,17 @@ python -m unittest discover -s rerun_v4/tests
 
 ## 📝 Citation
 
-If MindPilot is useful for your work, please cite the paper:
+If MindPilot is useful for your work, please cite the MindPilot paper. If your work also uses or builds on one of our other papers, please cite that one as well:
+
+| If you use or build on | Please cite |
+|:--|:--|
+| Closed-loop stimulation: images optimized with EEG feedback, or the code or results of this repository | **MindPilot** · ICLR 2026 · [paper](https://arxiv.org/abs/2602.10552) |
+| The EEG encoder ATM, on which MindPilot builds, or its two-stage EEG-to-image pipeline | **ATM** · NeurIPS 2024 · [paper](https://arxiv.org/abs/2403.07721) · [code](https://github.com/dongyangli-del/EEG_Image_decode) |
+| Multimodal alignment: one embedding space for EEG, MEG and fMRI | **BrainFLORA** · ACM MM 2025 · [paper](https://arxiv.org/abs/2507.09747) · [code](https://github.com/ncclab-sustech/BrainFLORA) |
+| Several vision models as teachers of one brain encoder | **BHA** · ICLR 2027 · [paper](https://arxiv.org/abs/2611.36444) · [code](https://github.com/ncclab-sustech/BHA) |
+| A pretrained foundation model across recording modalities and species, for decoding, neural encoding or signal conversion | **NeuroPlato** · arXiv 2026 · [paper](https://arxiv.org/abs/2612.24909) · [code](https://github.com/NeuroPlato/NeuroPlato) |
+
+**MindPilot**
 
 ```bibtex
 @inproceedings{li2026mindpilot,
@@ -163,8 +175,7 @@ If MindPilot is useful for your work, please cite the paper:
 }
 ```
 
-<details>
-<summary>MindPilot builds on the EEG encoder ATM from our earlier work</summary>
+**ATM, BrainFLORA, BHA and NeuroPlato**
 
 ```bibtex
 @article{li2024visual,
@@ -175,9 +186,32 @@ If MindPilot is useful for your work, please cite the paper:
   pages={102822--102864},
   year={2024}
 }
-```
 
-</details>
+@inproceedings{li2025brainflora,
+  title={BrainFLORA: Uncovering Brain Concept Representation via Multimodal Neural Embeddings},
+  author={Li, Dongyang and Qin, Haoyang and Wu, Mingyang and Wei, Chen and Liu, Quanying},
+  booktitle={Proceedings of the 33rd ACM International Conference on Multimedia},
+  pages={5577--5586},
+  year={2025},
+  doi={10.1145/3746027.3754996}
+}
+
+@inproceedings{li2027bha,
+  title={Beyond Hierarchical Alignment: Distilling Teacher Diversity for Brain Visual Decoding},
+  author={Li, Dongyang and Jiang, Peng and Zuo, Jiayu and Wei, Chen and Wang, Mei and Wang, Liyuan and Jia, Xiaoxuan and Liu, Quanying},
+  booktitle={International Conference on Learning Representations},
+  year={2027},
+  url={https://arxiv.org/abs/2611.36444}
+}
+
+@article{neuroplato,
+  title={A foundation model of visual brain activity across modalities and species},
+  author={Li, Dongyang and Ye, Fan and Zhangren, Zimo and Zhou, Ying and Wang, Liyuan and Jia, Xiaoxuan},
+  journal={arXiv preprint arXiv:2612.24909},
+  year={2026},
+  url={https://arxiv.org/abs/2612.24909}
+}
+```
 
 ## 🙏 Acknowledgements
 
