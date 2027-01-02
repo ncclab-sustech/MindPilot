@@ -12,6 +12,7 @@ python experiments/exp-heuristic_generation_with_guidance_anyfeature.py --start 
 
 Without options, it runs all 200 targets with 10 rounds each. Use `--num_loops` to change the number of rounds.
 Results go to `outputs/iclr2026/<time>/`.
+Its image pool is `test_images` without the target, as in the original script for all 200 targets. The five-target experiment of the paper (Fig. 4A) used the 600-image pool of the [interactive search](#interactive-search).
 
 After each round, the scores of all images are updated with Eqs. (1) and (2) of the paper, and the parents of the next round are drawn from the images evaluated so far with the probabilities of Eq. (3).
 The update is in [`value_table.py`](../experiments/value_table.py); its options are `--alpha`, `--beta` and `--top_k`.

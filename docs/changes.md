@@ -19,7 +19,7 @@
 - New option: `--generator turbo` generates images with SDXL-Turbo, in the generation script and the real-time server. SDXL-Lightning stays the default ([details](generation.md#image-generator)).
 
 - New: [`image_metrics.py`](../experiments/image_metrics.py) computes the image metrics of Table 2.
-- Removed: three early notebooks (`exp-heuristic_generation_eeg_latent`, `_image_latent` and `_psd_feature`), which need unpublished files (`diffusion_prior.py` and local data), and some unused functions. The notebooks are still on `main`.
+- Removed: three early notebooks (`exp-heuristic_generation_eeg_latent`, `_image_latent` and `_psd_feature`), which need unpublished files (`diffusion_prior.py` and local data), and some unused functions and layer files. The notebooks are still on `main`.
 
 **Setup and real-time experiment**
 

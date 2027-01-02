@@ -33,6 +33,10 @@ jupyterlab
 # CMA-ES baseline in experiments/run_benchmark_total.sh
 cma
 
+# Statistics in encoding/synthesizing_eeg_data/training_data_amount_stats.py
+pingouin
+statsmodels
+
 # Experiment server
 flask
 flask-socketio
